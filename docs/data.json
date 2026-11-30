@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-01T07:23:07+09:00",
+ "saved_at": "2026-12-01T07:31:45+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -24,6 +24,30 @@
   }
  },
  "dart": [
+  {
+   "id": "20261201000004",
+   "corp": "삼성전자",
+   "stock_code": "005930",
+   "title": "임원ㆍ주요주주특정증권등소유상황보고서",
+   "date": "2026-12-01",
+   "filer": "형승용",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261201000004",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-01T07:31:45+09:00"
+  },
+  {
+   "id": "20261201000003",
+   "corp": "삼성전자",
+   "stock_code": "005930",
+   "title": "임원ㆍ주요주주특정증권등소유상황보고서",
+   "date": "2026-12-01",
+   "filer": "길민선",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261201000003",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-01T07:31:45+09:00"
+  },
   {
    "id": "20261130800843",
    "corp": "한화시스템",
