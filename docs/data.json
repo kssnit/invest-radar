@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-02T03:13:58+09:00",
+ "saved_at": "2026-12-02T03:53:59+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -13,14 +13,14 @@
    "since": ""
   },
   "github": {
-   "state": "ok",
-   "message": "정상",
-   "since": ""
+   "state": "fail",
+   "message": "<urlopen error [Errno 7] No address associated with hostname>",
+   "since": "2026-12-02T03:54+09:00"
   },
   "market": {
-   "state": "ok",
-   "message": "정상 · 지수 11개 · 종목 21개",
-   "since": ""
+   "state": "fail",
+   "message": "시세 업로드 실패: [Errno 103] Software caused connection abort",
+   "since": "2026-12-02T03:54+09:00"
   }
  },
  "dart": [
