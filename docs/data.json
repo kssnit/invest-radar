@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-02T17:51:37+09:00",
+ "saved_at": "2026-12-02T17:53:37+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -35,6 +35,30 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-12-02T17:33:37+09:00"
+  },
+  {
+   "id": "20261202000438",
+   "corp": "삼성전자",
+   "stock_code": "005930",
+   "title": "임원ㆍ주요주주특정증권등소유상황보고서",
+   "date": "2026-12-02",
+   "filer": "정다운",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261202000438",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-02T17:53:37+09:00"
+  },
+  {
+   "id": "20261202000437",
+   "corp": "대한항공",
+   "stock_code": "003490",
+   "title": "특수관계인과의내부거래",
+   "date": "2026-12-02",
+   "filer": "대한항공",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261202000437",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-02T17:53:37+09:00"
   },
   {
    "id": "20261202000436",
