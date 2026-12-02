@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-02T17:50:37+09:00",
+ "saved_at": "2026-12-02T17:51:37+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -35,6 +35,18 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-12-02T17:33:37+09:00"
+  },
+  {
+   "id": "20261202000436",
+   "corp": "대한항공",
+   "stock_code": "003490",
+   "title": "특수관계인에대한증여",
+   "date": "2026-12-02",
+   "filer": "대한항공",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261202000436",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-02T17:51:37+09:00"
   },
   {
    "id": "20261202000427",
