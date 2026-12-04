@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-04T09:30:56+09:00",
+ "saved_at": "2026-12-04T12:06:57+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -47,6 +47,18 @@
    "level": "good",
    "held": false,
    "first_seen": "2026-12-04T07:36:55+09:00"
+  },
+  {
+   "id": "20261204000176",
+   "corp": "삼성전자",
+   "stock_code": "005930",
+   "title": "임원ㆍ주요주주특정증권등소유상황보고서",
+   "date": "2026-12-04",
+   "filer": "김태영",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261204000176",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-04T12:06:57+09:00"
   },
   {
    "id": "20261203800147",
