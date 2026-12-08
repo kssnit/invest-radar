@@ -1,11 +1,11 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-08T10:11:22+09:00",
+ "saved_at": "2026-12-08T10:13:22+09:00",
  "status": {
   "dart": {
-   "state": "fail",
-   "message": "Remote end closed connection without response",
-   "since": "2026-12-08T10:11+09:00"
+   "state": "ok",
+   "message": "정상 · 보유 10개 · 미보유 1개",
+   "since": ""
   },
   "g2b": {
    "state": "ok",
@@ -35,6 +35,18 @@
    "level": "good",
    "held": true,
    "first_seen": "2026-12-08T07:31:21+09:00"
+  },
+  {
+   "id": "20261208000035",
+   "corp": "LIG D&A",
+   "stock_code": "079550",
+   "title": "주식등의대량보유상황보고서(일반)",
+   "date": "2026-12-08",
+   "filer": "엘아이지",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261208000035",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-08T10:13:22+09:00"
   },
   {
    "id": "20261207800796",
