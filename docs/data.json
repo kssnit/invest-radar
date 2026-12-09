@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-09T09:43:43+09:00",
+ "saved_at": "2026-12-09T14:26:27+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -59,6 +59,18 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-12-09T07:56:26+09:00"
+  },
+  {
+   "id": "20261209000198",
+   "corp": "LIG D&A",
+   "stock_code": "079550",
+   "title": "임원ㆍ주요주주특정증권등소유상황보고서",
+   "date": "2026-12-09",
+   "filer": "국민연금공단",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261209000198",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-09T14:26:27+09:00"
   },
   {
    "id": "20261208800001",
