@@ -1,11 +1,11 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-10T01:20:30+09:00",
+ "saved_at": "2026-12-10T01:30:30+09:00",
  "status": {
   "dart": {
-   "state": "fail",
-   "message": "The read operation timed out",
-   "since": "2026-12-10T01:20+09:00"
+   "state": "ok",
+   "message": "정상 · 보유 10개 · 미보유 1개",
+   "since": ""
   },
   "g2b": {
    "state": "ok",
