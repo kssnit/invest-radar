@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-11T16:23:54+09:00",
+ "saved_at": "2026-12-11T16:35:37+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -71,6 +71,18 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-12-11T15:43:36+09:00"
+  },
+  {
+   "id": "20261211000544",
+   "corp": "현대차",
+   "stock_code": "005380",
+   "title": "특수관계인으로부터기타유가증권매수",
+   "date": "2026-12-11",
+   "filer": "현대자동차",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261211000544",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-11T16:35:37+09:00"
   },
   {
    "id": "20261211000434",
