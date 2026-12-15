@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-15T10:44:55+09:00",
+ "saved_at": "2026-12-15T11:03:55+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -35,6 +35,18 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-12-15T10:44:55+09:00"
+  },
+  {
+   "id": "20261215800298",
+   "corp": "한화시스템",
+   "stock_code": "272210",
+   "title": "단일판매ㆍ공급계약체결",
+   "date": "2026-12-15",
+   "filer": "한화시스템",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261215800298",
+   "level": "good",
+   "held": true,
+   "first_seen": "2026-12-15T11:03:55+09:00"
   },
   {
    "id": "20261214800065",
