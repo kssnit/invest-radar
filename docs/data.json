@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-16T16:21:08+09:00",
+ "saved_at": "2026-12-16T16:45:08+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -24,6 +24,18 @@
   }
  },
  "dart": [
+  {
+   "id": "20261216801584",
+   "corp": "한화시스템",
+   "stock_code": "272210",
+   "title": "주주명부폐쇄기간또는기준일설정",
+   "date": "2026-12-16",
+   "filer": "한화시스템",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261216801584",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-16T16:45:08+09:00"
+  },
   {
    "id": "20261216801477",
    "corp": "대한항공",
@@ -2401,17 +2413,6 @@
    "date": "2026-11-16",
    "filer": "클로봇",
    "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261116001260",
-   "level": "info",
-   "first_seen": "2026-11-19T20:14:39+09:00"
-  },
-  {
-   "id": "20261116001213",
-   "corp": "현대무벡스",
-   "stock_code": "319400",
-   "title": "분기보고서 (2026.09)",
-   "date": "2026-11-16",
-   "filer": "현대무벡스",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261116001213",
    "level": "info",
    "first_seen": "2026-11-19T20:14:39+09:00"
   }
