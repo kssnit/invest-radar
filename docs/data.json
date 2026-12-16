@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-16T09:02:34+09:00",
+ "saved_at": "2026-12-16T09:16:06+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -24,6 +24,18 @@
   }
  },
  "dart": [
+  {
+   "id": "20261216800071",
+   "corp": "LIG D&A",
+   "stock_code": "079550",
+   "title": "단일판매ㆍ공급계약체결",
+   "date": "2026-12-16",
+   "filer": "LIG디펜스앤에어로스페이스",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261216800071",
+   "level": "good",
+   "held": true,
+   "first_seen": "2026-12-16T09:16:06+09:00"
+  },
   {
    "id": "20261215900266",
    "corp": "대한광통신",
