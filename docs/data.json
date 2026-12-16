@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-16T09:16:06+09:00",
+ "saved_at": "2026-12-16T09:57:06+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -24,6 +24,18 @@
   }
  },
  "dart": [
+  {
+   "id": "20261216800180",
+   "corp": "카카오",
+   "stock_code": "035720",
+   "title": "주주명부폐쇄기간또는기준일설정",
+   "date": "2026-12-16",
+   "filer": "카카오",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261216800180",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-16T09:57:06+09:00"
+  },
   {
    "id": "20261216800071",
    "corp": "LIG D&A",
