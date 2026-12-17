@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-17T16:13:00+09:00",
+ "saved_at": "2026-12-17T16:13:23+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -35,6 +35,18 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-12-17T14:39:14+09:00"
+  },
+  {
+   "id": "20261217800591",
+   "corp": "대한항공",
+   "stock_code": "003490",
+   "title": "최대주주등소유주식변동신고서",
+   "date": "2026-12-17",
+   "filer": "대한항공",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261217800591",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-17T16:13:23+09:00"
   },
   {
    "id": "20261217800076",
@@ -2405,17 +2417,6 @@
    "date": "2026-11-18",
    "filer": "한화시스템",
    "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261118000053",
-   "level": "info",
-   "first_seen": "2026-11-19T20:14:39+09:00"
-  },
-  {
-   "id": "20261117800492",
-   "corp": "LIG D&A",
-   "stock_code": "079550",
-   "title": "[기재정정]거래처와의거래중단",
-   "date": "2026-11-17",
-   "filer": "LIG디펜스앤에어로스페이스",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261117800492",
    "level": "info",
    "first_seen": "2026-11-19T20:14:39+09:00"
   }
