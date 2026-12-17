@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-17T14:32:54+09:00",
+ "saved_at": "2026-12-17T14:39:14+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -24,6 +24,18 @@
   }
  },
  "dart": [
+  {
+   "id": "20261217900349",
+   "corp": "클로봇",
+   "stock_code": "466100",
+   "title": "주주명부폐쇄기간또는기준일설정",
+   "date": "2026-12-17",
+   "filer": "클로봇",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261217900349",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-17T14:39:14+09:00"
+  },
   {
    "id": "20261217800076",
    "corp": "LIG D&A",
@@ -2403,17 +2415,6 @@
    "date": "2026-11-16",
    "filer": "삼성전자",
    "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261116001482",
-   "level": "info",
-   "first_seen": "2026-11-19T20:14:39+09:00"
-  },
-  {
-   "id": "20261116001437",
-   "corp": "현대차",
-   "stock_code": "005380",
-   "title": "분기보고서 (2026.09)",
-   "date": "2026-11-16",
-   "filer": "현대자동차",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261116001437",
    "level": "info",
    "first_seen": "2026-11-19T20:14:39+09:00"
   }
