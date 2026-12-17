@@ -6,3 +6,4 @@ state/kakao_token.json
 state/market_cache.json
 __pycache__/
 *.tmp
+state/kr_names.json

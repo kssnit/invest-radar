@@ -22,6 +22,7 @@ import email.utils
 import hashlib
 import io
 import json
+import math
 import re
 import os
 import signal
@@ -39,7 +40,7 @@ try:
 except ImportError:  # 윈도우
     fcntl = None
 
-VERSION = "2.7-phone"
+VERSION = "2.8-phone"
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -50,6 +51,7 @@ ALIVE_PATH = os.path.join(ROOT, "docs", "alive.json")
 LOG_PATH = os.path.join(ROOT, "logs", "bot.log")
 ENV_PATH = os.path.join(ROOT, ".env")
 MARKET_CACHE_PATH = os.path.join(ROOT, "state", "market_cache.json")
+KR_NAMES_PATH = os.path.join(ROOT, "state", "kr_names.json")  # 국내 상장사 이름표 (일주일에 한 번 DART 에서)
 KAKAO_TOKEN_PATH = os.path.join(ROOT, "state", "kakao_token.json")  # 휴대폰에만 저장 (GitHub 에 안 올려요)
 KAKAO_AUTH = "https://kauth.kakao.com/oauth"
 KAKAO_MEMO = "https://kapi.kakao.com/v2/api/talk/memo/default/send"
@@ -65,7 +67,8 @@ GITHUB_API = "https://api.github.com"
 USER_AGENT = "invest-radar-bot/" + VERSION
 
 COLOR = {"danger": 0xE5484D, "good": 0x30A46C, "info": 0x8B8D98,
-         "g2b": 0x3E63DD, "event": 0xF5A524, "system": 0x6E56CF}
+         "g2b": 0x3E63DD, "event": 0xF5A524, "system": 0x6E56CF,
+         "sell": 0xF2A93B, "brief": 0x6EA8FF}
 EMOJI = {"danger": "🚨", "good": "📈", "info": "📄", "g2b": "🏛️", "event": "📅"}
 G2B_KIND = {"Servc": "용역", "Thng": "물품", "Cnstwk": "공사", "Frgcpt": "외자"}
 LABEL = {"dart": "DART 공시", "g2b": "나라장터", "github": "대시보드 업로드", "market": "시세"}
@@ -182,6 +185,9 @@ def validate_config(cfg):
             return f"미국 주식은 stock_code 에 티커를 적어요 (예: NVDA.O): {c}"
         if "held" in c and not isinstance(c["held"], bool):
             return f"held 는 true 또는 false 로 적어야 해요: {c}"
+        if "buy_price" in c and (isinstance(c["buy_price"], bool) or not isinstance(c["buy_price"], (int, float))
+                                 or c["buy_price"] < 0):
+            return f"buy_price(매수가)는 숫자로 적어요 (따옴표·쉼표 없이, 예: 340000): {c}"
     for k in ("alert_held", "alert_unheld"):
         if k in cfg.get("dart", {}) and cfg["dart"][k] not in ALERT_LEVELS:
             return f"dart.{k} 는 all / keywords / none 중 하나여야 해요: {cfg['dart'][k]}"
@@ -200,6 +206,23 @@ def validate_config(cfg):
             return f"market.indices 의 kind 는 {', '.join(MARKET_KINDS)} 중 하나여야 해요: {ix}"
         if ix.get("kind") == "marketindex" and not ix.get("category"):
             return f"환율·원자재(marketindex)에는 category 가 있어야 해요: {ix}"
+    sg = cfg.get("signals", {})
+    if not isinstance(sg, dict):
+        return "signals 가 { } 가 아님"
+    for k, v in sg.items():
+        if k in DEFAULT_SIGNALS and type(DEFAULT_SIGNALS[k]) in (int, float) and (
+                isinstance(v, bool) or not isinstance(v, (int, float))):
+            return f"signals.{k} 는 숫자로 적어요: {v}"
+    ds = cfg.get("discover", {})
+    if not isinstance(ds, dict):
+        return "discover 가 { } 가 아님"
+    if "queries" in ds and (not isinstance(ds["queries"], list) or not all(isinstance(q, str) and q.strip() for q in ds["queries"])):
+        return "discover.queries 는 검색어 목록이에요 (예: [\"특징주\", \"주가 급등\"])"
+    if "always" in ds and (not isinstance(ds["always"], list) or not all(isinstance(q, str) for q in ds["always"])):
+        return "discover.always 는 검색어 목록이에요 (예: [\"특징주\"])"
+    for k in ("every_minutes", "night_minutes", "per_tick", "max_candidates", "show", "dart_seconds", "dart_slow_seconds"):
+        if k in ds and (isinstance(ds[k], bool) or not isinstance(ds[k], (int, float)) or ds[k] <= 0):
+            return f"discover.{k} 는 0보다 큰 숫자로 적어요: {ds[k]}"
     for ev in cfg.get("events", []):
         try:
             date.fromisoformat(ev["start"])
@@ -431,6 +454,45 @@ def fetch_dart(cfg, state, key, include_unheld=True):
     return items, problems, cache_changed, [c["stock_code"] for c in companies]
 
 
+# 시장 전체 공시에서 발굴할 때 쓰는 분류 (강한 것은 무겁게). 배당 결정은 연말에 많아 가볍게.
+DART_ALL_STRONG_GOOD = ["단일판매", "공급계약", "수주", "자기주식취득", "자기주식 취득", "주식소각", "무상증자", "기술이전",
+                        "우선협상"]
+DART_ALL_STRONG_BAD = ["유상증자", "전환사채", "신주인수권부사채", "교환사채", "감자결정", "불성실공시", "관리종목", "거래정지",
+                       "매매거래정지", "상장폐지", "상장적격성", "횡령", "배임", "회생절차", "부도", "영업정지", "최대주주변경"]
+
+
+def dart_all_level(name, dcfg):
+    """시장 전체 공시 제목 → (danger/good/info, 강한가)"""
+    if any(k in name for k in DART_ALL_STRONG_BAD):
+        return "danger", True
+    if any(k in name for k in DART_ALL_STRONG_GOOD):
+        return "good", True
+    lv = classify_report(name, dcfg)
+    return lv, False
+
+
+def fetch_dart_all(key, day, seen, max_pages=3):
+    """오늘 올라온 시장 전체 공시 (최신순). 처음 보는 것만 돌려줘요. 한 쪽이 다 새것이면 다음 쪽도."""
+    out = []
+    for page in range(1, max_pages + 1):
+        data = json.loads(http_get(DART_LIST_URL, {"crtfc_key": key, "bgn_de": day, "end_de": day, "sort": "date",
+                                                   "sort_mth": "desc", "page_no": page, "page_count": 100}))
+        status = data.get("status")
+        if status == "013":
+            break
+        if status == "020":
+            raise RateLimited(f"DART 하루 호출 한도 초과 (020): {data.get('message')}")
+        if status != "000":
+            raise RuntimeError(f"DART 오류 {status}: {data.get('message')}")
+        rows = data.get("list", [])
+        new = [r for r in rows if r.get("rcept_no") and r["rcept_no"] not in seen]
+        out += new
+        if len(new) < len(rows) or page >= int(data.get("total_page") or 1):
+            break
+        time.sleep(0.12)
+    return out
+
+
 # ---------------------------------------------------------------- 나라장터
 def _g2b_items(text):
     t = text.strip()
@@ -631,13 +693,33 @@ def system_embed(title, desc):
             "color": COLOR["system"], "footer": {"text": "투자 레이더 봇"}}
 
 
+def _embed_len(e):
+    n = len(str(e.get("title", ""))) + len(str(e.get("description", ""))) + len(str((e.get("footer") or {}).get("text", "")))
+    return n + sum(len(str(f.get("name", ""))) + len(str(f.get("value", ""))) for f in e.get("fields") or [])
+
+
+def _chunks(embeds, limit=5500):
+    """디스코드 한 메시지: 임베드 10개, 글자 합 6000자까지"""
+    out, cur, size = [], [], 0
+    for e in embeds:
+        n = _embed_len(e)
+        if cur and (len(cur) >= 10 or size + n > limit):
+            out.append(cur)
+            cur, size = [], 0
+        cur.append(e)
+        size += n
+    if cur:
+        out.append(cur)
+    return out
+
+
 def send_embeds(webhook, cfg, embeds, content="", dry_run=False):
-    """10개씩 나눠 보냅니다. 보낸 개수를 돌려주고, 실패하면 예외(보낸 개수 포함)."""
+    """10개(글자 합 6000자)씩 나눠 보냅니다. 보낸 개수를 돌려주고, 실패하면 예외(보낸 개수 포함)."""
     dc = cfg.get("discord", {})
     sent = 0
-    for i in range(0, len(embeds), 10):
-        chunk = embeds[i:i + 10]
-        payload = {"username": dc.get("username", "투자 레이더"), "embeds": chunk}
+    for i, chunk in enumerate(_chunks(embeds)):
+        payload = {"username": dc.get("username", "투자 레이더"),
+                   "embeds": [{k: v for k, v in e.items() if k != "kakao"} for e in chunk]}
         if content and i == 0:
             payload["content"] = content
             payload["allowed_mentions"] = {"parse": ["everyone", "roles", "users"]}
@@ -673,6 +755,10 @@ def dashboard_url(repo):
 
 
 def embed_to_kakao(e, dash, domains):
+    if e.get("kakao"):
+        url = str(e.get("url") or "")
+        ok = url.startswith("https://") and any(url == d or url.startswith(d.rstrip("/") + "/") for d in domains)
+        return {"text": _trim(_plain(e["kakao"]), 200), "url": url if ok else dash, "button": "원문 보기" if ok else "대시보드 열기"}
     lines = [_plain(e.get("title"))]
     if e.get("description"):
         lines.append(_plain(e["description"]))
@@ -692,7 +778,7 @@ def kakao_wanted(e, mode):
         return False
     color = e.get("color")
     if mode == "important":
-        return color in (COLOR["danger"], COLOR["good"], COLOR["g2b"])
+        return color in (COLOR["danger"], COLOR["good"], COLOR["g2b"], COLOR["sell"], COLOR["brief"])
     return color != COLOR["system"]
 
 
@@ -797,13 +883,28 @@ MARKET_FILE = "market.json"
 MARKET_KINDS = ("kr_index", "world_index", "marketindex")
 NEWS_RSS = "https://news.google.com/rss/search"
 DEFAULT_NEWS_GOOD = ["급등", "상승", "신고가", "최고가", "호실적", "어닝 서프라이즈", "깜짝 실적", "목표가 상향", "목표주가 상향",
-                     "수주", "계약 체결", "승인", "자사주 매입", "배당 인상", "증액"]
+                     "수주", "계약 체결", "승인", "자사주 매입", "배당 인상", "증액", "상한가", "껑충", "훨훨", "치솟", "강세",
+                     "급반등", "목표가↑", "흑자 전환", "흑자전환", "서프라이즈"]
 DEFAULT_NEWS_BAD = ["급락", "하락", "신저가", "폭락", "소송", "리콜", "조사", "제재", "적자", "어닝 쇼크", "목표가 하향",
-                    "목표주가 하향", "감원", "해고", "규제", "벌금", "배당 삭감"]
+                    "목표주가 하향", "감원", "해고", "규제", "벌금", "배당 삭감", "하한가", "뚝", "털썩", "휘청", "약세",
+                    "곤두박질", "목표가↓", "유상증자", "횡령", "배임", "상장폐지", "거래정지"]
 DEFAULT_MARKET = {"enabled": True, "open_seconds": 120, "closed_minutes": 30, "history_hours": 6,
                   "news_minutes": 30, "news_types": ["stock", "etf", "us"], "news_alert": "keywords",
                   "news_alert_pct": 5, "news_alert_cooldown_hours": 3, "news_alert_daily_max": 4,
-                  "intraday_minutes": 15, "upload_seconds": 120, "indices": []}
+                  "intraday_minutes": 15, "upload_seconds": 120, "news_fetch": 30, "indices": []}
+# 종목 발굴: 경제 뉴스 검색어를 돌아가며 받아(한 번에 per_tick 개) 아직 안 산 종목을 찾아요
+DEFAULT_DISCOVER = {"enabled": True, "every_minutes": 2, "night_minutes": 15, "per_tick": 1, "when": "1d",
+                    "always": ["특징주"],
+                    "queries": ["주가 급등", "주가 급락", "수주 공급계약 주가", "목표주가 상향", "목표주가 하향",
+                                "실적 발표 주가", "뉴욕증시 특징주", "미국 주식 급등", "미국 주식 급락"],
+                    "dart_all": True, "dart_seconds": 60, "dart_slow_seconds": 600,
+                    "max_candidates": 14, "show": 5, "exclude": []}
+# 들어가기/빠지기 점검: 장 시작 뒤 몇 분에 알릴지, 보유 종목 정리 검토 기준
+DEFAULT_SIGNALS = {"enabled": True, "kr": True, "us": True, "kr_after_open_minutes": 60, "us_after_open_minutes": 60,
+                   "take_profit_pct": 30, "trail_pct": 8, "stop_loss_pct": -10, "ma20_gap_pct": 15, "peak_days": 60,
+                   "sell_min": 3, "include_etf": False, "brief_picks": 3, "news_min": 2.5, "chase_pct": 12, "chase_rsi": 75,
+                   "instant": True, "instant_after_open_minutes": 10, "instant_buy_score": 45, "instant_risk_score": -40,
+                   "instant_daily_max": 6}
 
 
 def naver_get(url, referer=None):
@@ -860,6 +961,65 @@ def parse_poll_row(d):
     return _quote(_n(g("closePrice")), _signed(g("compareToPreviousClosePrice"), dirn),
                   _signed(g("fluctuationsRatio"), dirn), _n(g("highPrice")), _n(g("lowPrice")),
                   _n(g("accumulatedTradingVolume")), _epoch(d.get("localTradedAt") or ""), d.get("marketStatus"))
+
+
+def _poll_rows(obj):
+    out = {}
+    for d in (obj.get("datas") or []) if isinstance(obj, dict) else []:
+        if isinstance(d, dict):
+            for k in ("itemCode", "reutersCode", "symbolCode", "code"):
+                if d.get(k):
+                    out[str(d[k])] = d
+    return out
+
+
+def poll_quotes(cache, kind, codes, ts):
+    """발굴 종목 시세를 한 번에 받아 cache['q'] 에 넣어요. 미국 코드는 거래소 꼬리표를 바꿔 가며 찾아요."""
+    path = "domestic/stock" if kind == "kr_stock" else "worldstock/stock"
+    usmap, usx, usfail = cache.setdefault("usmap", {}), cache.setdefault("usx", {}), cache.setdefault("usfail", {})
+    n = 0
+    for i in range(0, len(codes), 20):
+        part = codes[i:i + 20]
+        qc = [usmap.get(c, c) if kind == "us_stock" else c for c in part]
+        try:
+            rows = _poll_rows(json.loads(naver_get(f"{NAVER_POLL}/{path}/" +
+                                                   ",".join(urllib.parse.quote(x, safe="") for x in qc))))
+        except Exception as e:  # noqa: BLE001
+            log(f"발굴 종목 시세 못 받음: {_trim(str(e), 100)}")
+            rows = {}
+        for c, q in zip(part, qc):
+            d = rows.get(q)
+            if d is None and kind == "us_stock" and ts - usfail.get(c, 0) > 6 * 3600:
+                base = c.split(".")[0]
+                for cand in (base + ".O", base, base + ".N", base + ".K"):
+                    if cand == q:
+                        continue
+                    try:
+                        got = _poll_rows(json.loads(naver_get(f"{NAVER_POLL}/{path}/" + urllib.parse.quote(cand, safe=""))))
+                    except Exception:  # noqa: BLE001
+                        got = {}
+                    time.sleep(0.2)
+                    if cand in got:
+                        d, usmap[c] = got[cand], cand
+                        break
+                else:
+                    usfail[c] = ts
+            if d is None:
+                continue
+            if kind == "us_stock":
+                ex = d.get("stockExchangeType")
+                name = (ex.get("name") or ex.get("code")) if isinstance(ex, dict) else (ex or d.get("stockExchangeName"))
+                if name:
+                    usx[c] = str(name).upper()
+            qq = parse_poll_row(d)
+            if qq.get("price") is None:
+                continue
+            qq["at"] = ts
+            qq["time"] = qq.get("time") or int(ts)
+            cache["q"][kind + ":" + c] = qq
+            n += 1
+        time.sleep(0.2)
+    return n
 
 
 def parse_marketindex(obj):
@@ -1086,9 +1246,9 @@ def indicators(closes):
     return out
 
 
-def fetch_news(query, limit=8):
+def fetch_news(query, limit=8, when="7d"):
     """Google 뉴스 RSS (한국어) → [{id, title, source, url, time}] 최신순"""
-    url = NEWS_RSS + "?" + urllib.parse.urlencode({"q": f"{query} when:7d", "hl": "ko", "gl": "KR", "ceid": "KR:ko"})
+    url = NEWS_RSS + "?" + urllib.parse.urlencode({"q": f"{query} when:{when}", "hl": "ko", "gl": "KR", "ceid": "KR:ko"})
     root = ET.fromstring(naver_get(url))
     out = []
     for it in root.iter("item"):
@@ -1109,7 +1269,37 @@ def fetch_news(query, limit=8):
     return out[:limit]
 
 
+# '제재 해제', '소송 승소'처럼 악재 낱말 뒤에 풀렸다는 말이 오면 악재로 보지 않아요
+_UNBAD = re.compile(r"(제재|소송|조사|규제|거래정지|압수수색|입찰제한|입찰 제한|영업정지)\s*(이|가|을|를|도)?\s*"
+                    r"(중단|해제|철회|종료|면제|취소|기각|승소|무혐의|벗어|풀려|풀리|풀어|끝|일단락|효력 정지|집행정지)"
+                    r"|(제재|소송|조사|규제|하락|악재|우려|약세)\s*(에도|에도 불구|속에도|딛고|이겨)")
+
+
+def _unbad(title):
+    return _UNBAD.sub(" ", str(title or ""))
+
+
+def gnews_blocked(cache, ts):
+    return ts < (cache.get("gnews") or {}).get("until", 0)
+
+
+def gnews_note(cache, ts, err):
+    """구글 뉴스가 요청 제한(429/503)으로 막으면 15분 → 30분 → 1시간 쉬어요. 되면 다시 15분부터."""
+    g = cache.setdefault("gnews", {})
+    if err is None:
+        if g.get("wait"):
+            g.clear()
+        return False
+    if getattr(err, "code", 0) in (429, 503) or "unusual traffic" in str(err).lower():
+        wait = min(3600, int(g.get("wait", 450)) * 2)
+        g.update(until=ts + wait, wait=wait, at=int(ts))
+        log(f"구글 뉴스 요청 제한 → {wait // 60}분 쉬었다가 다시 받아요")
+        return True
+    return False
+
+
 def news_level(title, mk):
+    title = _unbad(title)
     if any(k in title for k in mk.get("news_bad") or DEFAULT_NEWS_BAD):
         return "danger"
     if any(k in title for k in mk.get("news_good") or DEFAULT_NEWS_GOOD):
@@ -1130,6 +1320,7 @@ _ASCII_TICKER = re.compile(r"^[A-Z0-9&]{1,5}$")
 
 def news_alert_level(title, mk):
     """알림을 보낼 만한 제목이면 danger/good, 아니면 None"""
+    title = _unbad(title)
     if any(k in title for k in mk.get("news_alert_bad") or NEWS_ALERT_BAD):
         return "danger"
     if any(k in title for k in mk.get("news_alert_good") or NEWS_ALERT_GOOD):
@@ -1147,7 +1338,11 @@ def news_aliases(c):
     name = str(c.get("name") or "")
     out = [name, re.sub(r"\(.*?\)", "", name)]
     if c.get("type") == "us":
-        out.append(str(c.get("stock_code", "")).split(".")[0])
+        base = str(c.get("stock_code", "")).split(".")[0]
+        out.append(base)
+        for code, ko, en in US_STOCKS:
+            if code.split(".")[0] == base:
+                out += ko + en
     out += [str(a) for a in c.get("alias", [])]
     return [a.strip() for a in out if len(a.replace(" ", "")) >= 2]
 
@@ -1420,6 +1615,616 @@ def market_entry(tgt, cache, ts, ctx=None):
             e["dv"] = [r(closes[i]) for i in sel]
     return e
 
+# ---------------------------------------------------------------- 뉴스 묶기 (같은 소식은 한 건으로)
+# 여러 매체가 같은 보도자료를 거의 같은 제목으로 내요. 제목의 글자 조각·핵심 단어·금액이 겹치면 한 묶음으로 보고
+# 대표 기사 1건 + "같은 소식 N곳"으로만 보여주고 알려요.
+_NEWS_TAG = re.compile(r"\[[^\]]{0,20}\]|【[^】]*】|<[^>]{0,20}>|\((?:종합|속보|단독|특징주|상보|영상|포토|사진|인사)[^)]{0,10}\)")
+_KNUM = re.compile(r"(\d+)\s*천\s*(\d+)?\s*(억|만)")
+_NWORD = re.compile(r"[0-9A-Za-z가-힣&]+")
+_NUNIT = re.compile(r"^(\d[\d.]*)(조|억|만|달러|원|%)")
+_NEWS_NOISE = re.compile(r"^\s*[\[【(]\s*(포토|사진|영상|인사|프로필|부고|동정|게시판|화보|헤드라인|오늘의 운세|광고)\s*[\]】)]")
+_EN_STOP = set("is in its now the a an of to and for on at by up down with as it be are was has have why what how this "
+               "that from after will still just new stock stocks shares inc corp co ltd s".split())
+_NPART = re.compile(r"(으로|에서|에게|까지|부터|보다|처럼|이다|했다|한다|된다|에도|에는|으며|이며|와의|과의|들의|에선|서|들|은|는|이|가|을|를|의|에|와|과|도|로|만)$")
+
+
+def _knum(mt):
+    return f"{int(mt.group(1)) * 1000 + int(mt.group(2) or 0)}{mt.group(3)}"
+
+
+def news_norm(title):
+    return _KNUM.sub(_knum, _NEWS_TAG.sub(" ", str(title or "")).replace(",", ""))
+
+
+def _drop_words(drop):
+    out = set()
+    for d in drop or ():
+        for w in _NWORD.findall(str(d)):
+            if len(w) >= 2:
+                out.add(w.lower())
+    return out
+
+
+def news_tokens(title, drop=()):
+    """제목의 핵심 단어 집합 (조사 떼고, '2천337억' → '2337억', '181조원' → '181조')"""
+    toks = set()
+    for w in _NWORD.findall(news_norm(title)):
+        mt = _NUNIT.match(w)
+        if mt:
+            toks.add(mt.group(1) + ("" if mt.group(2) == "원" else mt.group(2)))
+            continue
+        if w[0].isdigit():
+            continue
+        if len(w) > 2:
+            w = _NPART.sub("", w)
+        if len(w) >= 2:
+            toks.add(w.lower())
+    return toks - _drop_words(drop)
+
+
+def _money_toks(toks):
+    return {t for t in toks if re.match(r"^\d[\d.]*(조|억|만|달러)$", t)}
+
+
+def _bigrams(title, drop=()):
+    t = news_norm(title).lower()
+    for d in sorted(_drop_words(drop), key=len, reverse=True):
+        t = t.replace(d, " ")
+    t = re.sub(r"[^0-9a-z가-힣]", "", t)
+    return {t[i:i + 2] for i in range(len(t) - 1)}
+
+
+def news_idf(titles):
+    """여러 제목에 흔히 나오는 단어('주가', '투자')는 가볍게, 드문 단어('테일러', '2337억')는 무겁게"""
+    df = {}
+    titles = list(titles)
+    for t in titles:
+        for w in news_tokens(t):
+            df[w] = df.get(w, 0) + 1
+    n = len(titles) + 1
+    return {w: max(0.2, math.log(n / (c + 0.5))) for w, c in df.items()}
+
+
+def news_feat(title, drop=()):
+    """비교용으로 미리 계산: (정리된 제목, 글자 조각, 핵심 단어)"""
+    return news_norm(title).strip(), _bigrams(title, drop), news_tokens(title, drop)
+
+
+def news_same_f(fa, fb, idf=None):
+    """두 기사가 같은 소식인가 (제목만 보고 판단). fa, fb 는 news_feat 결과"""
+    if fa[0] == fb[0]:
+        return True
+    ba, bb = fa[1], fb[1]
+    if not ba or not bb:
+        return False
+    jac = len(ba & bb) / len(ba | bb)
+    if jac >= 0.55:
+        return True
+    wa, wb = fa[2], fb[2]
+    na, nb = _money_toks(wa), _money_toks(wb)
+    if na and nb and not (na & nb) and jac < 0.75:
+        return False  # 금액이 다르면 다른 계약·다른 소식
+    if not wa or not wb:
+        return False
+    idf = idf or {}
+
+    def w(s):
+        return sum(idf.get(x, 1.0) for x in s)
+    over = w(wa & wb) / max(1e-9, min(w(wa), w(wb)))
+    if na & nb and over >= 0.3:
+        return True
+    if over >= 0.5 and len(wa & wb) >= 2:
+        return True
+    # 같은 사건을 다르게 쓴 제목: 드문 핵심 단어가 2개 넘게 겹치면 (예: '반토막·고점', '브로드컴·엔비디아')
+    rare = [x for x in wa & wb if idf.get(x, 1.0) >= 2.0 and x not in _EN_STOP and not (x.isascii() and len(x) <= 2)]
+    return over >= 0.3 and len(rare) >= 2
+
+
+def news_same(a, b, idf=None, drop=()):
+    return news_same_f(news_feat(a.get("title", ""), drop), news_feat(b.get("title", ""), drop), idf)
+
+
+def news_noise(title):
+    """사진·인사·부고 같은 기사는 투자 소식이 아니라서 빼요"""
+    return bool(_NEWS_NOISE.match(str(title or "")))
+
+
+def cluster_news(items, idf=None, drop=(), window=3 * 86400):
+    """기사 목록 → 소식 묶음 목록. 각 묶음은 시간순(처음 나온 기사가 앞).
+    드문 단어로 비교할 후보 묶음만 추려서 기사가 많아도(수백 건) 휴대폰에서 빨리 끝나요."""
+    idf = idf or {}
+    groups, feats, post = [], [], {}
+    for it in sorted(items, key=lambda x: x.get("time") or 0):
+        f = news_feat(it.get("title", ""), drop)
+        keys = f[2] if len(f[2]) <= 6 else sorted(f[2], key=lambda w: -idf.get(w, 1.0))[:6]
+        cand = set()
+        for k in keys:
+            cand |= post.get(k, set())
+        hit = None
+        tt = it.get("time") or 0
+        for gi in sorted(cand, reverse=True):
+            g = groups[gi]
+            if abs(tt - (g[-1].get("time") or 0)) > window:
+                continue
+            if any(news_same_f(f, fb, idf) for fb in feats[gi][-6:]):
+                hit = gi
+                break
+        if hit is None:
+            groups.append([it])
+            feats.append([f])
+            hit = len(groups) - 1
+        else:
+            groups[hit].append(it)
+            feats[hit].append(f)
+        for k in f[2]:
+            post.setdefault(k, set()).add(hit)
+    return groups
+
+
+def story_item(group):
+    """묶음 → 대표 기사 1건 (처음 보도한 기사) + 같은 소식 수와 다른 매체 링크"""
+    head = dict(group[0])
+    lv = [x.get("level") for x in group if x.get("level") in ("danger", "good")]
+    if lv:
+        head["level"] = max(set(lv), key=lv.count)
+    srcs = []
+    for x in group:
+        s = x.get("source") or ""
+        if s and s not in srcs:
+            srcs.append(s)
+    head["n"] = len(group)
+    head["nsrc"] = max(1, len(srcs))
+    head["last"] = max((x.get("time") or 0) for x in group) or head.get("time")
+    head["first_seen"] = min((x.get("first_seen") or 0) for x in group) or head.get("first_seen")
+    if len(group) > 1:
+        head["also"] = [{"source": x.get("source", ""), "url": x.get("url", "")} for x in group[1:5]]
+    return head
+
+
+# ---------------------------------------------------------------- 종목 발굴 (경제 뉴스 → 아직 안 산 종목)
+# 국내: DART 상장사 전체 이름표(일주일에 한 번 내려받아요) / 미국: 뉴스에 자주 나오는 종목 이름표
+# (네이버 코드, 한글 이름들, 영문 이름들). 나스닥은 .O, 뉴욕은 티커만 (틀리면 봇이 꼬리표를 바꿔 찾아요)
+US_STOCKS = [
+    ("NVDA.O", ["엔비디아"], ["Nvidia", "NVIDIA"]), ("AAPL.O", ["애플"], ["Apple"]),
+    ("MSFT.O", ["마이크로소프트", "MS"], ["Microsoft"]), ("AMZN.O", ["아마존"], ["Amazon"]),
+    ("GOOGL.O", ["알파벳", "구글"], ["Alphabet", "Google"]), ("META.O", ["메타", "메타플랫폼스"], ["Meta Platforms"]),
+    ("TSLA.O", ["테슬라"], ["Tesla"]), ("AVGO.O", ["브로드컴"], ["Broadcom"]), ("AMD.O", ["AMD"], ["AMD"]),
+    ("NFLX.O", ["넷플릭스"], ["Netflix"]), ("INTC.O", ["인텔"], ["Intel"]), ("QCOM.O", ["퀄컴"], ["Qualcomm"]),
+    ("MU.O", ["마이크론"], ["Micron"]), ("ADBE.O", ["어도비"], ["Adobe"]), ("CSCO.O", ["시스코"], ["Cisco"]),
+    ("PEP.O", ["펩시코"], ["PepsiCo"]), ("COST.O", ["코스트코"], ["Costco"]), ("PYPL.O", ["페이팔"], ["PayPal"]),
+    ("PLTR.O", ["팔란티어"], ["Palantir"]), ("ARM.O", ["암홀딩스", "ARM"], ["Arm Holdings"]),
+    ("ASML.O", ["ASML"], ["ASML"]), ("SMCI.O", ["슈퍼마이크로", "슈퍼마이크로컴퓨터"], ["Super Micro"]),
+    ("MRVL.O", ["마벨", "마벨테크놀로지"], ["Marvell"]), ("AMAT.O", ["어플라이드머티어리얼즈", "어플라이드 머티리얼즈"], ["Applied Materials"]),
+    ("LRCX.O", ["램리서치"], ["Lam Research"]), ("TXN.O", ["텍사스인스트루먼트"], ["Texas Instruments"]),
+    ("SBUX.O", ["스타벅스"], ["Starbucks"]), ("ABNB.O", ["에어비앤비"], ["Airbnb"]), ("COIN.O", ["코인베이스"], ["Coinbase"]),
+    ("MSTR.O", ["스트래티지", "마이크로스트래티지"], ["MicroStrategy"]), ("HOOD.O", ["로빈후드"], ["Robinhood"]),
+    ("RIVN.O", ["리비안"], ["Rivian"]), ("LCID.O", ["루시드"], ["Lucid"]), ("PDD.O", ["핀둬둬", "PDD"], ["PDD Holdings"]),
+    ("MRNA.O", ["모더나"], ["Moderna"]), ("GILD.O", ["길리어드"], ["Gilead"]), ("AMGN.O", ["암젠"], ["Amgen"]),
+    ("ISRG.O", ["인튜이티브서지컬", "인튜이티브 서지컬"], ["Intuitive Surgical"]), ("CRWD.O", ["크라우드스트라이크"], ["CrowdStrike"]),
+    ("PANW.O", ["팔로알토", "팔로알토네트웍스"], ["Palo Alto Networks"]), ("CEG.O", ["컨스텔레이션에너지", "컨스텔레이션"], ["Constellation Energy"]),
+    ("APP.O", ["앱러빈"], ["AppLovin"]), ("RGTI.O", ["리게티", "리게티컴퓨팅"], ["Rigetti"]), ("SOFI.O", ["소파이"], ["SoFi"]),
+    ("RKLB.O", ["로켓랩"], ["Rocket Lab"]), ("ASTS.O", ["AST스페이스모바일", "AST 스페이스모바일"], ["AST SpaceMobile"]),
+    ("LUNR.O", ["인튜이티브머신스"], ["Intuitive Machines"]), ("DASH.O", ["도어대시"], ["DoorDash"]),
+    ("ORCL", ["오라클"], ["Oracle"]), ("CRM", ["세일즈포스"], ["Salesforce"]), ("IBM", ["IBM"], ["IBM"]),
+    ("JPM", ["JP모건", "제이피모건"], ["JPMorgan"]), ("BAC", ["뱅크오브아메리카", "BofA"], ["Bank of America"]),
+    ("WFC", ["웰스파고"], ["Wells Fargo"]), ("GS", ["골드만삭스"], ["Goldman Sachs"]), ("MS", ["모건스탠리"], ["Morgan Stanley"]),
+    ("C", ["씨티그룹"], ["Citigroup"]), ("V", ["비자카드"], ["Visa"]), ("MA", ["마스터카드"], ["Mastercard"]),
+    ("JNJ", ["존슨앤드존슨", "존슨앤존슨"], ["Johnson & Johnson"]), ("PG", ["프록터앤드갬블", "P&G"], ["Procter & Gamble"]),
+    ("KO", ["코카콜라"], ["Coca-Cola"]), ("PFE", ["화이자"], ["Pfizer"]), ("MRK", ["머크"], ["Merck"]),
+    ("LLY", ["일라이릴리", "일라이 릴리"], ["Eli Lilly"]), ("ABBV", ["애브비"], ["AbbVie"]), ("NVO", ["노보노디스크"], ["Novo Nordisk"]),
+    ("UNH", ["유나이티드헬스"], ["UnitedHealth"]), ("WMT", ["월마트"], ["Walmart"]), ("XOM", ["엑손모빌"], ["Exxon"]),
+    ("CVX", ["셰브론"], ["Chevron"]), ("BA", ["보잉"], ["Boeing"]), ("CAT", ["캐터필러"], ["Caterpillar"]),
+    ("GE", ["GE에어로스페이스"], ["GE Aerospace"]), ("DIS", ["디즈니"], ["Disney"]), ("NKE", ["나이키"], ["Nike"]),
+    ("MCD", ["맥도날드"], ["McDonald's"]), ("HD", ["홈디포"], ["Home Depot"]), ("UBER", ["우버"], ["Uber"]),
+    ("SNOW", ["스노우플레이크"], ["Snowflake"]), ("SHOP", ["쇼피파이"], ["Shopify"]), ("TSM", ["TSMC"], ["TSMC"]),
+    ("BABA", ["알리바바"], ["Alibaba"]), ("NIO", ["니오"], ["NIO"]), ("RDDT", ["레딧"], ["Reddit"]),
+    ("SPOT", ["스포티파이"], ["Spotify"]), ("NET", ["클라우드플레어"], ["Cloudflare"]), ("OKLO", ["오클로"], ["Oklo"]),
+    ("VST", ["비스트라"], ["Vistra"]), ("LMT", ["록히드마틴"], ["Lockheed Martin"]), ("RTX", ["RTX", "레이시온"], ["Raytheon"]),
+    ("NOC", ["노스롭그루먼"], ["Northrop Grumman"]), ("IONQ", ["아이온큐"], ["IonQ"]), ("QBTS", ["디웨이브", "D-Wave"], ["D-Wave"]),
+]
+# 뉴스에서 흔히 쓰는 줄임말·옛 이름 → 국내 종목코드
+KR_ALIASES = {
+    "네이버": "035420", "NAVER": "035420", "한전": "015760", "한국전력": "015760", "KT": "030200", "KT&G": "033780",
+    "SK텔레콤": "017670", "SKT": "017670", "HLB": "028300", "포스코홀딩스": "005490", "POSCO홀딩스": "005490",
+    "삼성바이오로직스": "207940", "삼성바이오": "207940", "LG엔솔": "373220", "LG에너지솔루션": "373220",
+    "하이닉스": "000660", "SK하이닉스": "000660", "현대차": "005380", "현대자동차": "005380",
+    "한화에어로": "012450", "LIG넥스원": "079550", "KAI": "047810", "한국항공우주": "047810",
+    "엔씨소프트": "036570", "엔씨": "036570",
+}
+# 상장사 이름이지만 기사에서 보통 말(대상·동서·전방…)로 쓰이거나 증권사 이름(분석 출처)이라 발굴에서 빼요
+KR_STOP = set("""대상 동서 전방 한국 서울 국보 대원 진도 선진 미래 우리 신한 동방 세방 고려 삼화 경방 대성 태양 일신 한일
+남성 영화 국제 부국 화신 성안 백광 덕성 성보 삼영 사조 방림 대유 신원 에이스 제일 대동 동양 삼일 서원 한성 조선 대한 중앙
+신성 한양 한창 금강 대창 동원 삼양 하나 유니 코리아 에코 디지털 흥국 SK LG GS LS CJ DB HL HD 한화 두산 현대 삼성 롯데
+효성 코스모 오리온 대웅 세원 우진 진원 화승 경동 대륙 신라 한신 동아 대교 원익 이건 일진 가온 바른 휴림 상상인""".split())
+_HANGUL = re.compile(r"[가-힣]")
+_PARTS = ("으로", "에서", "에게", "까지", "부터", "보다", "처럼", "주가", "주식", "株", "측", "이", "가", "은", "는", "을",
+          "를", "의", "에", "와", "과", "도", "로", "만")
+_PARTS2 = ("은", "는", "이", "가", "을", "를", "의", "와", "과", "도")  # 두 글자 이름은 이 조사만
+_SEG = re.compile(r"…|\.\.\.|···|ㆍㆍㆍ|[,;|]|\s[-–]\s")
+
+
+class NameIndex:
+    """제목에서 종목 이름 찾기: 가장 긴 이름 우선, 단어 경계와 조사를 확인해요."""
+
+    def __init__(self, entries):
+        self.by2 = {}
+        for name, code, mkt in entries:
+            key = name[:2].lower()
+            self.by2.setdefault(key, []).append((name.lower(), name, code, mkt))
+        for v in self.by2.values():
+            v.sort(key=lambda x: -len(x[0]))
+
+    def find(self, title):
+        low, out, i = title.lower(), [], 0
+        while i < len(low) - 1:
+            hit = None
+            for nl, name, code, mkt in self.by2.get(low[i:i + 2], ()):
+                if low.startswith(nl, i) and self._ok(title, i, i + len(nl), name):
+                    hit = (i, i + len(nl), name, code, mkt)
+                    break
+            if hit:
+                out.append(hit)
+                i = hit[1]
+            else:
+                i += 1
+        return out
+
+    @staticmethod
+    def _ok(title, s, e, name):
+        before = title[s - 1] if s > 0 else " "
+        if _HANGUL.match(before) or (before.isascii() and before.isalnum()):
+            return False
+        after = title[e:e + 3]
+        if not after:
+            return True
+        a0 = after[0]
+        if a0.isascii() and a0.isalnum():
+            return False
+        if not (_HANGUL.match(a0) or a0 in "株측"):
+            return True
+        parts = _PARTS2 if (len(name) <= 2 and _HANGUL.match(name)) else _PARTS
+        return any(after.startswith(p) for p in parts)
+
+
+def kr_names_from_corpcode(raw):
+    """DART corpCode.xml(zip) → {종목코드: 회사명} (상장사만)"""
+    zf = zipfile.ZipFile(io.BytesIO(raw))
+    out = {}
+    with zf.open(zf.namelist()[0]) as fp:
+        for _, el in ET.iterparse(fp):
+            if el.tag != "list":
+                continue
+            sc = (el.findtext("stock_code") or "").strip()
+            if len(sc) == 6 and sc.isalnum():
+                out[sc] = (el.findtext("corp_name") or "").strip()
+            el.clear()
+    return out
+
+
+def build_name_index(kr_names, exclude_codes=()):
+    ex = set(exclude_codes)
+    entries = []
+    for code, name in (kr_names or {}).items():
+        if code in ex or not name or name in KR_STOP or "증권" in name or "스팩" in name or len(name) < 2:
+            continue
+        entries.append((name, code, "kr"))
+    for name, code in KR_ALIASES.items():
+        if code not in ex and (not kr_names or code in kr_names):
+            entries.append((name, code, "kr"))
+    for code, ko, en in US_STOCKS:
+        base = code.split(".")[0]
+        if code in ex or base in ex:
+            continue
+        for n in ko + en:
+            entries.append((n, code, "us"))
+    return NameIndex(entries)
+
+
+def _lv(text, mk):
+    strong = news_alert_level(text, mk)
+    return strong or news_level(text, mk), bool(strong)
+
+
+def seg_level(title, s, mk, names_at=()):
+    """여러 종목이 나오는 제목은 그 종목이 있는 토막의 분위기로 (예: 'A 하락, B 상승').
+    토막에 분위기 말이 없으면: 종목이 하나뿐인 제목은 제목 전체로, 아니면 바로 뒤 토막(다른 종목이 없을 때)으로."""
+    segs, pos = [], 0
+    for part in _SEG.split(title):
+        idx = title.find(part, pos)
+        if idx < 0:
+            continue
+        segs.append((idx, idx + len(part), part))
+        pos = idx + len(part)
+    i = next((k for k, (a, b, _) in enumerate(segs) if a <= s < b), None)
+    if i is None:
+        return _lv(title, mk)
+    got = _lv(segs[i][2], mk)
+    if got[0] != "info":
+        return got
+    if len(names_at) <= 1:
+        return _lv(title, mk)
+    if i + 1 < len(segs) and not any(segs[i + 1][0] <= p < segs[i + 1][1] for p in names_at):
+        nxt = _lv(segs[i + 1][2], mk)
+        if nxt[0] != "info":
+            return nxt
+    return got
+
+
+DISC_POINTS = {("good", True): 3.0, ("good", False): 2.0, ("info", False): 0.4,
+               ("danger", False): -2.0, ("danger", True): -3.0}
+
+
+def score_stories(stories, index, mk, ts, exclude=()):
+    """소식 묶음들 → 종목별 뉴스 점수와 근거. 많이 보도될수록(매체 수) 무겁게, 오래될수록 가볍게."""
+    out = {}
+    for st in stories:
+        group = st["items"]
+        mentions = {}
+        for code, name, mkt, lv, strong in st.get("codes") or ():
+            mentions.setdefault(code, {"name": name, "mkt": mkt, "lv": []})["lv"].append((lv, strong))
+        for it in group if not st.get("codes") else ():
+            hits = index.find(it["title"])
+            at = [h[0] for h in hits]
+            for s, e, name, code, mkt in hits:
+                if code in exclude:
+                    continue
+                lv, strong = seg_level(it["title"], s, mk, at)
+                mentions.setdefault(code, {"name": name, "mkt": mkt, "lv": []})["lv"].append((lv, strong))
+        if not mentions:
+            continue
+        crowd = len(mentions)
+        head = st["head"]
+        age = ts - (head.get("last") or head.get("time") or ts)
+        rec = 1.0 if age <= 6 * 3600 else 0.7 if age <= 24 * 3600 else 0.4
+        buzz = 1.5 if st.get("dart") else 1 + 0.5 * math.log2(max(1, head.get("nsrc", 1)))
+        share = 1.0 if crowd <= 2 else 0.6 if crowd <= 4 else 0.35
+        for code, mm in mentions.items():
+            lvs = mm["lv"]
+            strong = [x for x in lvs if x[1]]
+            pick = max(set(strong or lvs), key=(strong or lvs).count)
+            pts = DISC_POINTS.get(pick, 0.4)
+            o = out.setdefault(code, {"code": code, "name": mm["name"], "mkt": mm["mkt"], "score": 0.0, "stories": []})
+            o["score"] += pts * buzz * share * rec
+            o["stories"].append({"title": head["title"], "url": head.get("url", ""), "source": head.get("source", ""),
+                                 "time": head.get("time"), "n": head.get("nsrc", 1), "level": pick[0], "strong": pick[1],
+                                 "dart": bool(st.get("dart")), "pts": round(pts * buzz * share * rec, 2)})
+    for o in out.values():
+        o["score"] = round(o["score"], 2)
+        o["stories"].sort(key=lambda x: -abs(x["pts"]))
+    return out
+
+
+def _fmt_pct(v):
+    return f"{v:+.1f}%" if v is not None else "-"
+
+
+def classify_pick(e, news, sc):
+    """발굴 종목 하나 → 진입 검토(buy) / 지켜보기(watch) / 위험(risk) 와 이유"""
+    ns = news["score"]
+    ind, ol = e.get("ind") or {}, e.get("outlook") or {}
+    osc = ol.get("score", 0) if ol else 0
+    pct, rsi, p, ma20 = e.get("pct"), ind.get("rsi"), e.get("price"), ind.get("ma20")
+    pros, cons = [], []
+    good = [s for s in news["stories"] if s["level"] == "good"]
+    bad = [s for s in news["stories"] if s["level"] == "danger"]
+    for s in good[:2]:
+        pros.append(("호재 공시: " if s.get("dart") else "호재 뉴스: ") + _trim(s["title"], 46) +
+                    (f" ({s['n']}곳 보도)" if s["n"] > 1 else ""))
+    for s in bad[:2]:
+        cons.append(("주의 공시: " if s.get("dart") else "악재 뉴스: ") + _trim(s["title"], 46) +
+                    (f" ({s['n']}곳 보도)" if s["n"] > 1 else ""))
+    for f in (ol.get("factors") or []):
+        if f["t"] in ("뉴스 분위기",):
+            continue
+        (pros if f["p"] > 0 else cons).append(f"{f['t']}: {f['why']}")
+    hot = (rsi is not None and rsi >= float(sc.get("chase_rsi", 75))) or (pct is not None and pct >= float(sc.get("chase_pct", 12)))
+    if pct is not None and pct >= float(sc.get("chase_pct", 12)):
+        cons.insert(0, f"오늘 이미 {pct:+.1f}% 올라 따라 사면(추격 매수) 되돌림에 물리기 쉬워요.")
+    under = bool(ma20 and p and p < ma20)
+    total = int(_clip(ns * 6 + osc * 0.6, -100, 100))
+    if ns <= -float(sc.get("news_min", 2.5)) or (osc <= -30 and ns < 0):
+        verdict = "risk"
+        lead = "피하는 게 나은 이유가 더 많아요."
+    elif ns >= float(sc.get("news_min", 2.5)) and osc >= 10 and not hot and not under:
+        verdict = "buy"
+        lead = "뉴스와 가격 흐름이 같은 방향(상승)을 가리켜요."
+    elif ns >= float(sc.get("news_min", 2.5)):
+        verdict = "watch"
+        lead = ("좋은 뉴스는 있지만 이미 많이 올라 추격은 조심할 때예요." if hot else
+                "좋은 뉴스는 있지만 가격 흐름이 아직 따라오지 않았어요." if osc < 10 or under else "지켜볼 만해요.")
+    else:
+        return None
+    # 바로 알릴 만큼 강한가: 점수가 크고, 강한 공시가 있거나 여러 매체가 강한 표현으로 보도
+    strong = False
+    if verdict == "buy" and total >= float(sc.get("instant_buy_score", 45)):
+        strong = any(s["strong"] and (s.get("dart") or s["n"] >= 3) for s in good)
+    elif verdict == "risk" and total <= float(sc.get("instant_risk_score", -40)):
+        strong = any(s["strong"] and (s.get("dart") or s["n"] >= 2) for s in bad)
+    return {"verdict": verdict, "score": total, "lead": lead, "pros": pros[:4], "cons": cons[:4], "strong": strong}
+
+
+def review_holding(e, comp, closes, sc, ctx_news, ctx_dart):
+    """보유 종목 정리 검토: 팔 이유와 들고 갈 이유를 함께. 조건을 넘으면 dict, 아니면 None."""
+    p, cur = e.get("price"), e.get("currency")
+    if p is None or len(closes) < 5:
+        return None
+    ind, ol = e.get("ind") or {}, e.get("outlook") or {}
+    buy = comp.get("buy_price")
+    buy = float(buy) if isinstance(buy, (int, float)) and buy > 0 else None
+    gain = (p / buy - 1) * 100 if buy else None
+    look = closes[-int(sc.get("peak_days", 60)):]
+    peak = max(look)
+    low = min(look)
+    peak_ago = len(look) - 1 - max(i for i, v in enumerate(look) if v == peak)  # 고점이 며칠 전인지
+    dd = (p / peak - 1) * 100 if peak else 0
+    run = (peak / low - 1) * 100 if low else 0
+    sell, kinds = [], []
+
+    def add(w, kind, text):
+        sell.append({"w": w, "k": kind, "t": text})
+        kinds.append(kind)
+    tp, trail, stop = float(sc.get("take_profit_pct", 30)), float(sc.get("trail_pct", 8)), float(sc.get("stop_loss_pct", -10))
+    if gain is not None and gain >= tp:
+        add(3, "profit", f"매수가 {_money(buy, cur)}보다 {gain:+.0f}% 올랐어요. 이만큼 오르면 다른 사람들의 차익실현 매물이 나오기 쉬워요.")
+    elif gain is None and run >= tp and dd > -3:
+        add(3, "profit", f"최근 {len(look)}거래일 저점 {_money(low, cur)}보다 {run:+.0f}% 올라 고점 근처예요. "
+                         "이만큼 오르면 다른 사람들의 차익실현 매물이 나오기 쉬워요.")
+    # 막 꺾인 경우만 (최근 20거래일 안의 고점에서 8~20% 하락). 이미 한참 빠진 종목을 매일 알리진 않아요.
+    if -trail * 2.5 < dd <= -trail and peak_ago <= 20 and ((gain is not None and gain > 0) or (gain is None and run >= 20)):
+        add(3, "trail", f"최근 고점 {_money(peak, cur)}보다 {dd:.1f}% 내려왔어요. 오른 만큼의 수익이 줄어드는 중이에요.")
+    if gain is not None and gain <= stop:
+        add(3, "stop", f"매수가 {_money(buy, cur)}보다 {gain:.1f}% 내려 있어요. 손실이 더 커질 수 있는 구간이에요.")
+    rsi, ma20, hist = ind.get("rsi"), ind.get("ma20"), ind.get("macd_hist")
+    if rsi is not None and rsi >= 75:
+        add(1, "hot", f"RSI {rsi:.0f} 과열: 단기간 많이 올라 쉬어 가는(되돌림) 경우가 많은 구간이에요.")
+    if ma20 and p >= ma20 * (1 + float(sc.get("ma20_gap_pct", 15)) / 100):
+        add(1, "hot", f"20일 평균({_money(ma20, cur)})보다 {(p / ma20 - 1) * 100:.0f}% 높아요. 너무 앞서 나가 되돌림이 오기 쉬워요.")
+    if ma20 and p < ma20 and ((gain is not None and gain > 0) or dd <= -trail):
+        add(1, "break", "20일 평균선 아래로 내려와 오르던 흐름이 꺾였어요.")
+    for f in ol.get("factors") or []:
+        if f["t"] == "모멘텀 약해짐" and hist is not None and hist > 0:
+            add(1, "fade", "MACD 오르는 힘이 줄고 있어요.")
+    code = e.get("code")
+    since = time.time() - 48 * 3600
+    dz = [x for x in ctx_dart.get(code, []) if x.get("level") == "danger"]
+    bz = [x for x in ctx_news.get(code, []) if x.get("level") == "danger" and (x.get("time") or 0) >= since]
+    if dz:
+        add(2, "bad", "주의 공시: " + _trim(dz[0].get("title", ""), 40))
+    elif bz:
+        add(1, "badnews", "주의 뉴스: " + _trim(bz[0].get("title", ""), 40))
+    if ol and ol.get("score", 0) <= -30:
+        add(1, "trend", f"1~2일 전망이 '{ol.get('label')}'({ol.get('score')})예요.")
+    weight = sum(x["w"] for x in sell)
+    primary = {"profit", "trail", "stop", "bad"} & set(kinds)
+    if weight < int(sc.get("sell_min", 3)) or not primary:
+        return None
+    hold = [f"{f['t']}: {f['why']}" for f in sorted(ol.get("factors") or [], key=lambda f: -f["p"])
+            if f["p"] > 0 and f["t"] not in ("국내 시장 분위기", "미국 증시", "미국 시장 분위기")][:3]
+    if "stop" in kinds:
+        lead = "지금 팔면 손실이 더 커지는 걸 막을 수 있어요."
+        word = "손절 검토"
+    elif "trail" in kinds:
+        lead = "지금 팔면 고점에서 이미 줄어든 수익을 더 잃지 않을 수 있어요."
+        word = "정리 검토"
+    elif "profit" in kinds or "hot" in kinds:
+        lead = "지금 팔면 다른 사람들의 차익실현으로 수익이 줄어드는 걸 피할 수 있어요."
+        word = "정리 검토"
+    else:
+        lead = "지금 팔면 악재가 가격에 더 반영되기 전에 빠질 수 있어요."
+        word = "정리 검토"
+    if hold:
+        hold_lead = f"하지만 좋은 신호도 {len(hold)}개 있어요. 계속 들고 가면 더 오를 수도 있지만, 당장은 수익이 줄어들 수 있어요."
+    else:
+        hold_lead = "들고 갈 이유로 볼 만한 좋은 신호는 지금은 뚜렷하지 않아요."
+    return {"code": code, "name": e.get("name"), "kind": e.get("kind"), "currency": cur, "type": e.get("type"), "st": e.get("st"),
+            "price": e.get("price"), "pct": e.get("pct"), "buy": buy, "gain": round(gain, 1) if gain is not None else None,
+            "peak": peak, "dd": round(dd, 1), "word": word, "lead": lead, "sell": [x["t"] for x in sell],
+            "hold_lead": hold_lead, "hold": hold, "weight": weight}
+
+
+# ---------------------------------------------------------------- 점검 알림 (장 시작 1시간 뒤)
+BRIEF_LABEL = {"kr": "국내", "us": "미국"}
+
+
+def brief_open(mkt, ts):
+    """오늘(가장 최근) 정규장 시작 시각"""
+    ses = session_window("kr_index" if mkt == "kr" else "world_index", ts)
+    return ses[0] if ses else None
+
+
+def next_brief_at(mkt, ts, after_min):
+    """다음 점검 알림 시각 (공휴일은 따지지 않아요)"""
+    kind = "kr_index" if mkt == "kr" else "world_index"
+    for add_h in range(0, 24 * 8, 6):
+        ses = session_window(kind, ts + add_h * 3600)
+        if ses and ses[0] + after_min * 60 > ts:
+            return ses[0] + after_min * 60
+    return None
+
+
+_NEWS_LB = ("호재 뉴스", "악재 뉴스", "주의 뉴스", "주의 공시", "호재 공시")
+
+
+def _first_sent(s):
+    mt = re.match(r"^.*?(요|다)\.(?=\s|$)", str(s))
+    return mt.group(0) if mt else str(s)
+
+
+def short_reasons(items):
+    """이유 목록 → (한 줄씩 볼 것, 이름표만 볼 것). '정배열: 설명…' 은 이름표, 뉴스는 제목, 문장은 첫 문장만."""
+    lines, labels = [], []
+    for s in items or []:
+        s = str(s)
+        i = s.find(": ")
+        lb = s[:i] if 0 < i <= 18 else ""
+        if lb in _NEWS_LB:
+            lines.append(f"{lb}: {_trim(s[i + 2:], 60)}")
+        elif lb:
+            labels.append(lb)
+        else:
+            lines.append(_first_sent(s))
+    return lines, labels
+
+
+def embed_brief_head(mkt, when, mood, counts, dash):
+    lab = BRIEF_LABEL[mkt]
+    parts = [f"{k} {v}" for k, v in counts if v]
+    desc = (mood + "\n" if mood else "") + (" · ".join(parts) if parts else "오늘은 조건을 넘은 종목이 없어요. 그대로 지켜보면 돼요.")
+    if dash:
+        desc += f"\n[대시보드 '지금 볼 것'에서 한눈에 보기]({dash})"
+    short = f"🧭 {lab} 장 점검 {when}" + (f" · {mood}" if mood else "") + "\n" + (" · ".join(parts) if parts else "조건을 넘은 종목 없음")
+    return {"title": f"🧭 {lab} 장 점검 · {when}", "color": COLOR["brief"], "description": _trim(desc, 2000),
+            "footer": {"text": "장 시작 1시간 뒤 점검 · 규칙 기반 참고 신호예요. 판단은 직접 하세요."}, "kakao": short}
+
+
+def embed_sell(r, instant=False):
+    cur = r.get("currency")
+    gain = f" · 수익 {r['gain']:+.0f}%" if r.get("gain") is not None else ""
+    head = ("⚡ " if instant else "") + f"📤 [{r['name']} · 보유] {r['word']}{gain}"
+    sl, slb = short_reasons(r["sell"])
+    hl, hlb = short_reasons(r["hold"])
+    lines = [f"**{r['lead']}**"] + [f"· {x}" for x in sl[:3]] + ([f"· {' · '.join(slb)}"] if slb else [])
+    lines += ["", f"**{r['hold_lead']}**"] + [f"· {x}" for x in hl[:2]] + ([f"· {' · '.join(hlb)}"] if hlb else [])
+    fields = [{"name": "현재가", "value": f"{_money(r.get('price'), cur)} ({_fmt_pct(r.get('pct'))})", "inline": True}]
+    if r.get("buy"):
+        fields.append({"name": "매수가", "value": _money(r["buy"], cur), "inline": True})
+    good = (hlb + hl)[:3]
+    kk = (f"📤 {r['name']} {r['word']}{gain}\n팔면: {r['lead'].replace('지금 팔면 ', '')} ({_trim(sl[0] if sl else '', 40)})\n"
+          f"들고 가면: " + (f"좋은 신호 {len(r['hold'])}개({', '.join(good)}), 당장은 수익이 줄 수 있어요" if r["hold"] else "뚜렷한 좋은 신호 없음"))
+    return {"title": _trim(head, 256), "color": COLOR["sell"], "description": _trim("\n".join(lines), 2000),
+            "fields": fields, "kakao": ("⚡ " if instant else "") + kk,
+            "footer": {"text": ("장중에 새로 생긴 신호라 바로 알려요 · " if instant else "") + "팔지 말지는 직접 정해요 · 일부만 정리하는 방법도 있어요"}}
+
+
+def embed_pick(p, instant=False):
+    cur = p.get("currency")
+    icon, word, color = {"buy": ("🟢", "진입 검토", COLOR["good"]), "risk": ("🔴", "위험", COLOR["danger"]),
+                         "watch": ("👀", "지켜보기", COLOR["info"])}[p["verdict"]]
+    title = ("⚡ " if instant else "") + f"{icon} [{p['name']} · {BRIEF_LABEL.get(p.get('mkt'), '')}] {word} · 점수 {p['score']:+d}"
+    lines = [f"**{p['lead']}**"]
+    pl, plb = short_reasons(p.get("pros"))
+    cl, clb = short_reasons(p.get("cons"))
+    if p["verdict"] != "risk" and (pl or plb):
+        lines += ["들어갈 이유"] + [f"· {x}" for x in pl[:2]] + ([f"· {' · '.join(plb[:4])}"] if plb else [])
+    if cl or clb:
+        lines += ["조심할 점" if p["verdict"] != "risk" else "피할 이유"] + [f"· {x}" for x in cl[:2]] + (
+            [f"· {' · '.join(clb[:3])}"] if clb else [])
+    kk = f"{icon} {p['name']} {word} ({p['score']:+d}) {_money(p.get('price'), cur)} {_fmt_pct(p.get('pct'))}\n"
+    if p["verdict"] != "risk":
+        kk += "이유: " + ", ".join([_trim(x.split(": ", 1)[-1], 34) for x in pl[:1]] + plb[:3])
+        if cl or clb:
+            kk += "\n조심: " + ", ".join([_trim(x, 34) for x in cl[:1]] + clb[:2])
+    else:
+        kk += "피할 이유: " + ", ".join([_trim(x.split(": ", 1)[-1], 40) for x in cl[:1]] + clb[:2])
+    e = {"title": _trim(title, 256), "color": color, "description": _trim("\n".join(lines), 2000),
+         "fields": [{"name": "현재가", "value": f"{_money(p.get('price'), cur)} ({_fmt_pct(p.get('pct'))})", "inline": True}],
+         "footer": {"text": ("강한 신호라 장중에 바로 알려요 · " if instant else "") + "경제 뉴스·공시에서 찾은 미보유 종목 · 규칙 기반 참고 신호"},
+         "kakao": ("⚡ " if instant else "") + kk}
+    if p.get("url", "").startswith("http"):
+        e["url"] = p["url"]
+    return e
+
+
 # ---------------------------------------------------------------- 상태 관리
 def update_status(state, source, ok, message, alerts):
     """소스별 정상/오류 상태 기록. 오래 실패하면 경고, 회복되면 복구 알림. 바뀌었으면 True."""
@@ -1503,7 +2308,11 @@ class Radar:
         self.dash = dashboard_url(repo)
         kkey = os.environ.get("KAKAO_REST_KEY", "").strip()
         self.kakao = Kakao(kkey, os.environ.get("KAKAO_CLIENT_SECRET", "").strip()) if (kkey and not args.dry_run) else None
-        self.next = {"dart": 0.0, "g2b": 0.0, "cfg": 0.0, "market": 0.0}
+        self.next = {"dart": 0.0, "g2b": 0.0, "cfg": 0.0, "market": 0.0, "disc": 0.0, "dall": 0.0}
+        self.kr_names = None          # 국내 상장사 이름표 {at, names}
+        self.kr_names_fail = 0.0
+        self.name_idx = None
+        self.name_idx_key = None
         self.mcache = load_json(MARKET_CACHE_PATH, {}) or {}
         self.saved_mcache_text = None
         self.market_text = None
@@ -1538,7 +2347,11 @@ class Radar:
         fast_h = max(0, b - a)
         runs = fast_h * 3600 / s["dart_fast_seconds"] + (24 - fast_h) * 3600 / s["dart_slow_seconds"]
         held, unheld = count_held(self.cfg, dart_only=True)
-        return int(runs * held + runs * unheld / max(1, int(s.get("dart_unheld_every", 1))))
+        est = runs * held + runs * unheld / max(1, int(s.get("dart_unheld_every", 1)))
+        if self.dart_all_on():  # 시장 전체 공시 (1분마다, 바쁠 때 한 번에 2~3쪽)
+            d = self.dcfg
+            est += 1.2 * (fast_h * 3600 / float(d["dart_seconds"]) + (24 - fast_h) * 3600 / float(d["dart_slow_seconds"]))
+        return int(est)
 
     def sync_config(self, alerts):
         try:
@@ -1589,6 +2402,376 @@ class Radar:
         m.update(self.cfg.get("market", {}))
         return m
 
+    @property
+    def dcfg(self):
+        d = dict(DEFAULT_DISCOVER)
+        d.update(self.cfg.get("discover", {}))
+        return d
+
+    @property
+    def scfg(self):
+        s = dict(DEFAULT_SIGNALS)
+        s.update(self.cfg.get("signals", {}))
+        return s
+
+    def held_codes(self):
+        return {c["stock_code"] for c in self.cfg.get("dart", {}).get("companies", []) if is_held(c)}
+
+    # --- 종목 발굴
+    def name_index(self, ts):
+        """국내 상장사 이름표(DART, 일주일마다 새로) + 미국 이름표"""
+        data = self.kr_names
+        if data is None:
+            data = self.kr_names = load_json(KR_NAMES_PATH, {}) or {}
+        if ts - data.get("at", 0) > 7 * 86400 and self.dart_key and ts - self.kr_names_fail > 6 * 3600:
+            try:
+                names = kr_names_from_corpcode(http_get(DART_CORP_URL, {"crtfc_key": self.dart_key}, timeout=120, raw=True))
+                if len(names) < 1000:
+                    raise RuntimeError(f"상장사가 {len(names)}개뿐이에요")
+                data = self.kr_names = {"at": int(ts), "names": names}
+                if not self.args.dry_run:
+                    save_text(KR_NAMES_PATH, json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+                log(f"국내 상장사 이름표 갱신: {len(names)}개")
+            except Exception as e:  # noqa: BLE001
+                self.kr_names_fail = ts
+                log(f"국내 상장사 이름표 못 받음 (6시간 뒤 다시, 그동안 주요 종목만 찾아요): {_trim(str(e), 120)}")
+        if self.name_idx is None or self.name_idx_key != data.get("at"):
+            self.name_idx = build_name_index(data.get("names") or {})
+            self.name_idx_key = data.get("at")
+        return self.name_idx
+
+    def disc_name(self, code, mkt, fallback):
+        if mkt == "kr":
+            return ((self.kr_names or {}).get("names") or {}).get(code) or fallback
+        for c, ko, en in US_STOCKS:
+            if c == code:
+                return ko[0]
+        return fallback
+
+    def discover(self, ts, cache, m, ctx, due, targets):
+        """경제 뉴스(2분마다)와 시장 전체 공시(1분마다) → 아직 안 산 종목 후보. 분류는 매번 새 시세로."""
+        d = self.dcfg
+        disc = cache.setdefault("disc", {})
+        if not d.get("enabled", True):
+            disc.clear()
+            return {"picks": [], "stories": [], "scan": {"off": True}}
+        ex = self.held_codes() | set(d.get("exclude") or [])
+        ex_base = {x.split(".")[0] for x in ex}
+
+        def skip(code):
+            return code in ex or code.split(".")[0] in ex_base
+        t = now()
+        busy = (t.weekday() < 5 and 7 <= t.hour < 23) or any(
+            (q or {}).get("status") == "OPEN" for k, q in cache.get("q", {}).items() if k.startswith(("kr_index", "world_index")))
+        news_due = due and ts >= self.next["disc"]
+        dart_due = self.dart_all_on() and ts >= self.next["dall"]
+        scan = disc.setdefault("scan", {})
+        if news_due:
+            self.next["disc"] = ts + float(d["every_minutes"] if busy else d["night_minutes"]) * 60
+            if gnews_blocked(cache, ts):
+                scan["errs"] = [f"구글 뉴스 요청 제한으로 {datetime.fromtimestamp(cache['gnews']['until'], KST):%H:%M}까지 쉬는 중"]
+            else:
+                pool = disc.setdefault("pool", {})
+                always = [q for q in d.get("always") or [] if q.strip()]
+                qs = [q for q in d.get("queries") or [] if q.strip() and q not in always]
+                k = min(len(qs), max(0, int(d.get("per_tick", 1))))
+                qi = int(disc.get("qi", 0)) % max(1, len(qs))
+                got, errs = 0, []
+                for q in always + [qs[(qi + j) % len(qs)] for j in range(k)]:
+                    try:
+                        items = fetch_news(q, limit=100, when=d.get("when", "1d"))
+                        gnews_note(cache, ts, None)
+                    except Exception as e:  # noqa: BLE001
+                        errs.append(f"{q}: {_trim(str(e), 60)}")
+                        if gnews_note(cache, ts, e):
+                            break
+                        continue
+                    for it in items:
+                        if it["id"] not in pool and not news_noise(it["title"]):
+                            it["level"] = news_level(it["title"], m)
+                            it["first_seen"] = int(ts)
+                            pool[it["id"]] = it
+                            got += 1
+                    time.sleep(0.3)
+                disc["qi"] = (qi + k) % max(1, len(qs))
+                keep = [x for x in pool.values() if ts - (x.get("time") or x.get("first_seen") or ts) <= 36 * 3600]
+                keep.sort(key=lambda x: x.get("time") or x.get("first_seen") or 0, reverse=True)
+                disc["pool"] = {x["id"]: x for x in keep[:900]}
+                scan.update(at=int(ts), new=got, errs=errs)
+        if dart_due:
+            self.dart_all_tick(ts, disc, t)
+        if news_due or dart_due or "cands" not in disc:
+            idx = self.name_index(ts)
+            keep = list((disc.get("pool") or {}).values())
+            idf = news_idf(x["title"] for x in keep)
+            stories = [{"head": story_item(g), "items": g} for g in cluster_news(keep, idf, window=36 * 3600)]
+            dstories = []
+            for x in (disc.get("dpool") or {}).values():
+                if x["level"] == "info" or ts - x["time"] > 36 * 3600:
+                    continue
+                head = {"title": f"{x['name']} · {x['title']}", "url": x["url"], "source": "DART 공시", "time": x["time"],
+                        "last": x["time"], "nsrc": 1, "level": x["level"]}
+                dstories.append({"head": head, "items": [head], "dart": True,
+                                 "codes": [(x["code"], x["name"], "kr", x["level"], x["strong"])]})
+            scores = score_stories(stories + dstories, idx, m, ts, exclude=())
+            scores = {c: s for c, s in scores.items() if not skip(c)}
+            nmin = float(self.scfg.get("news_min", 2.5))
+            pos = sorted([s for s in scores.values() if s["score"] >= nmin], key=lambda s: -s["score"])
+            neg = sorted([s for s in scores.values() if s["score"] <= -nmin], key=lambda s: s["score"])
+            mc = int(d.get("max_candidates", 14))
+            cands = pos[:max(1, mc * 2 // 3)] + neg[:max(1, mc // 3)]
+            disc["cands"] = [{"code": s["code"], "mkt": s["mkt"], "score": s["score"],
+                              "name": self.disc_name(s["code"], s["mkt"], s["name"]), "stories": s["stories"][:4]}
+                             for s in cands]
+            top = []
+            for st in sorted(stories, key=lambda s: (-s["head"].get("nsrc", 1), -(s["head"].get("last") or 0))):
+                h = st["head"]
+                if ts - (h.get("last") or h.get("time") or 0) > 12 * 3600 or h.get("nsrc", 1) < 2:
+                    continue
+                found = []
+                for it in st["items"][:6]:
+                    for _, _, nm, code, mkt in idx.find(it["title"]):
+                        nm = self.disc_name(code, mkt, nm)
+                        if nm not in found:
+                            found.append(nm)
+                top.append({"title": h["title"], "url": h.get("url", ""), "source": h.get("source", ""),
+                            "time": h.get("time"), "n": h.get("nsrc", 1), "level": h.get("level", "info"),
+                            "names": found[:4], "held": [nm for nm in found if any(
+                                t.get("name") == nm and t.get("held") for t in targets)]})
+                if len(top) >= 10:
+                    break
+            disc["stories"] = top
+            scan.update(articles=len(keep), stories=len(stories), found=len(scores),
+                        kr_names=len(((self.kr_names or {}).get("names") or {})),
+                        dart=len(dstories), dart_at=disc.get("dart_at"))
+            self.fetch_cands(cache, disc["cands"], ts, targets)
+        # 분류 (매 회차 새 시세로)
+        dnews = dict(ctx.get("news", {}))
+        for c in disc.get("cands", []):
+            dnews[c["code"]] = [{"level": s["level"], "time": s.get("time")} for s in c.get("stories", [])]
+        ctx2 = dict(ctx, news=dnews)
+        picks = []
+        for c in disc.get("cands", []):
+            if skip(c["code"]):
+                continue
+            kind = "kr_stock" if c["mkt"] == "kr" else "us_stock"
+            e = market_entry({"kind": kind, "code": c["code"], "name": c["name"], "held": False,
+                              "type": "stock" if kind == "kr_stock" else "us"}, cache, ts, ctx2)
+            if e.get("missing"):
+                continue
+            res = classify_pick(e, c, self.scfg)
+            if not res:
+                continue
+            top = (c.get("stories") or [{}])[0]
+            ind = e.get("ind") or {}
+            picks.append(dict(res, code=c["code"], name=c["name"], mkt=c["mkt"], kind=kind, currency=e.get("currency"),
+                              price=e.get("price"), pct=e.get("pct"), st=e.get("st"), news_score=c["score"], rsi=ind.get("rsi"),
+                              outlook=(e.get("outlook") or {}).get("label"), title=top.get("title", ""),
+                              url=top.get("url", ""), source=top.get("source", ""), n=top.get("n", 1),
+                              stories=[{k: s.get(k) for k in ("title", "url", "source", "n", "level", "dart")} for s in c["stories"][:3]],
+                              spark=(e.get("dv") or [])[-40:]))
+        return {"picks": picks, "stories": disc.get("stories", []), "scan": dict(disc.get("scan", {}))}
+
+    def dart_all_on(self):
+        return bool(self.dcfg.get("enabled", True) and self.dcfg.get("dart_all", True) and self.dart_key
+                    and self.cfg.get("dart", {}).get("enabled", True))
+
+    def dart_all_tick(self, ts, disc, t):
+        """시장 전체 공시 (평일 낮 1분마다, 그 밖에는 10분마다). 국내 상장사(유가·코스닥)의 호재·악재 공시만 모아요."""
+        d, s = self.dcfg, self.sched
+        a, b = s["fast_hours"]
+        fast = (t.weekday() < 5 or not s.get("fast_weekdays_only", True)) and a <= t.hour < b
+        self.next["dall"] = ts + float(d["dart_seconds"] if fast else d["dart_slow_seconds"])
+        dpool = disc.setdefault("dpool", {})
+        seen = disc.setdefault("dseen", {})
+        day = t.strftime("%Y%m%d")
+        if disc.get("dday") != day:
+            seen.clear()
+            disc["dday"] = day
+        try:
+            rows = fetch_dart_all(self.dart_key, day, seen)
+        except RateLimited as e:
+            log(f"시장 전체 공시: {e} → 1시간 쉬어요")
+            self.next["dall"] = ts + 3600
+            disc.setdefault("scan", {})["dart_err"] = str(e)
+            return
+        except Exception as e:  # noqa: BLE001
+            log(f"시장 전체 공시 못 받음 (다음에 다시): {_trim(str(e), 120)}")
+            disc.setdefault("scan", {})["dart_err"] = _trim(str(e), 120)
+            return
+        dcfg = self.cfg.get("dart", {})
+        for r in rows:
+            seen[r["rcept_no"]] = int(ts)
+            name = " ".join((r.get("report_nm") or "").split())
+            code = (r.get("stock_code") or "").strip()
+            if r.get("corp_cls") not in ("Y", "K") or len(code) != 6 or "철" in (r.get("rm") or ""):
+                continue
+            if name.startswith("[기재정정]") or name.startswith("[첨부정정]") or name.startswith("[첨부추가]"):
+                continue
+            lv, strong = dart_all_level(name, dcfg)
+            if lv == "info":
+                continue
+            dpool[r["rcept_no"]] = {"code": code, "name": r.get("corp_name") or code, "title": name, "level": lv,
+                                    "strong": strong, "time": int(ts), "url": DART_VIEW_URL + r["rcept_no"]}
+        for k in [k for k, v in dpool.items() if ts - v["time"] > 36 * 3600]:
+            del dpool[k]
+        disc["dart_at"] = int(ts)
+        disc.setdefault("scan", {}).pop("dart_err", None)
+
+    def fetch_cands(self, cache, cands, ts, targets):
+        """발굴 후보의 시세(5분마다)와 일봉(6시간마다). 사흘 넘게 후보가 아니면 캐시에서 지워요."""
+        for kind, mk in (("kr_stock", "kr"), ("us_stock", "us")):
+            codes = [c["code"] for c in cands if c["mkt"] == mk]
+            if codes:
+                poll_quotes(cache, kind, codes, ts)
+        used = cache.setdefault("disc_used", {})
+        for c in cands:
+            kind = "kr_stock" if c["mkt"] == "kr" else "us_stock"
+            key = kind + ":" + c["code"]
+            used[key] = ts
+            h = cache["h"].get(key)
+            if (h and ts - h.get("at", 0) < 6 * 3600) or ts - cache["hfail"].get(key, 0) < 1800 or key not in cache["q"]:
+                continue
+            tgt = {"kind": kind, "code": c["code"]}
+            if kind == "us_stock":
+                rc = cache.get("usmap", {}).get(c["code"]) or c["code"]
+                tgt["rcode"] = rc
+                tgt["exch"] = cache.get("usx", {}).get(c["code"]) or ("NASDAQ" if rc.endswith(".O") else "NYSE")
+            try:
+                cache["h"][key] = dict(fetch_daily(tgt), at=ts)
+            except Exception as e:  # noqa: BLE001
+                cache["hfail"][key] = ts
+                log(f"일봉 못 받음 (발굴 {c['name']}): {e}")
+            time.sleep(0.2)
+        mine = {t["kind"] + ":" + t["code"] for t in targets}
+        for key in [k for k, v in used.items() if ts - v > 3 * 86400]:
+            del used[key]
+            if key not in mine:
+                for part in ("q", "h", "i"):
+                    cache.get(part, {}).pop(key, None)
+
+    # --- 보유 종목 정리 검토
+    def reviews(self, stk_entries, cache, ctx):
+        sc = self.scfg
+        comps = {c["stock_code"]: c for c in self.cfg.get("dart", {}).get("companies", [])}
+        out = []
+        for e in stk_entries:
+            c = comps.get(e.get("code"))
+            if not c or not is_held(c) or e.get("missing"):
+                continue
+            if c.get("type") == "etf" and not sc.get("include_etf"):
+                continue
+            key = e["kind"] + ":" + e["code"]
+            h = cache.get("h", {}).get(key)
+            if not h:
+                continue
+            _, closes = merged_closes(h, dict(cache.get("q", {}).get(key) or {}, kind=e["kind"]))
+            r = review_holding(e, c, closes, sc, ctx.get("news", {}), ctx.get("dart", {}))
+            if r:
+                out.append(r)
+        out.sort(key=lambda r: -r["weight"])
+        return out
+
+    def now_payload(self, ts, found, sells):
+        """대시보드 '지금 볼 것'"""
+        sc, d = self.scfg, self.dcfg
+        picks = found.get("picks", [])
+        show = int(d.get("show", 5))
+        buy = sorted([p for p in picks if p["verdict"] == "buy"], key=lambda p: -p["score"])
+        watch = sorted([p for p in picks if p["verdict"] == "watch"], key=lambda p: -p["news_score"])
+        risk = sorted([p for p in picks if p["verdict"] == "risk"], key=lambda p: p["score"])
+        nxt = {}
+        if sc.get("enabled", True):
+            for mkt in ("kr", "us"):
+                if sc.get(mkt, True):
+                    nxt[mkt] = next_brief_at(mkt, ts, float(sc[f"{mkt}_after_open_minutes"]))
+        return {"at": int(ts), "sell": sells, "buy": buy[:show * 2], "watch": watch[:show], "risk": risk[:show],
+                "stories": found.get("stories", [])[:8], "scan": found.get("scan", {}), "next": nxt,
+                "last": {k: v for k, v in self.state.get("brief", {}).items()},
+                "rules": {k: sc[k] for k in ("take_profit_pct", "trail_pct", "stop_loss_pct",
+                                             "kr_after_open_minutes", "us_after_open_minutes")}}
+
+    def sell_repeat_ok(self, r, ts):
+        """같은 종목의 같은 정리 검토는 사흘에 한 번만. 수익이 10%p 더 오르거나 고점 대비 5%p 더 빠지면 다시."""
+        log_ = self.state.setdefault("sell_sent", {})
+        for k in [k for k, v in log_.items() if ts - v.get("at", 0) > 14 * 86400]:
+            del log_[k]
+        prev = log_.get(r["code"])
+        again = (not prev or prev.get("word") != r["word"] or ts - prev.get("at", 0) >= 3 * 86400
+                 or (r.get("gain") is not None and prev.get("gain") is not None and r["gain"] - prev["gain"] >= 10)
+                 or (r.get("dd", 0) - prev.get("dd", 0) <= -5))
+        if again:
+            log_[r["code"]] = {"at": int(ts), "word": r["word"], "gain": r.get("gain"), "dd": r.get("dd", 0)}
+        return again
+
+    # --- 강한 신호는 장중에 바로
+    def instant_check(self, ts, now_obj, alerts):
+        """장중(장 시작 10분 뒤부터)에 강한 신호가 새로 생기면 점검 시각을 기다리지 않고 바로 알려요.
+        - 보유 종목 정리 검토 (같은 종목·같은 검토는 사흘에 한 번)
+        - 발굴 종목 중 강한 진입 검토·위험 (같은 종목은 하루 한 번, 하루 최대 instant_daily_max 건)"""
+        sc = self.scfg
+        if not (sc.get("enabled", True) and sc.get("instant", True)):
+            return
+        after = float(sc.get("instant_after_open_minutes", 10)) * 60
+
+        def live(kind, st):
+            ses = session_window(kind, ts)
+            return st == "OPEN" and ses and ses[0] + after <= ts <= ses[1]
+        out = []
+        for r in now_obj["sell"]:
+            mkt = "kr" if r.get("kind") == "kr_stock" else "us"
+            if sc.get(mkt, True) and live(r.get("kind"), r.get("st")) and self.sell_repeat_ok(r, ts):
+                out.append(embed_sell(r, instant=True))
+        log_ = self.state.setdefault("instant", {})
+        for k in [k for k, v in log_.items() if ts - v > 2 * 86400]:
+            del log_[k]
+        today = [v for v in log_.values() if ts - v < 86400]
+        room = int(sc.get("instant_daily_max", 6)) - len(today)
+        for p in now_obj["buy"] + now_obj["risk"]:
+            if room <= 0:
+                break
+            if not p.get("strong") or not sc.get(p.get("mkt"), True) or not live(p.get("kind"), p.get("st")):
+                continue
+            key = f"{p['code']}:{p['verdict']}"
+            if ts - log_.get(key, 0) < 86400:
+                continue
+            log_[key] = int(ts)
+            room -= 1
+            out.append(embed_pick(p, instant=True))
+        if out:
+            alerts.extend(out)
+            log(f"바로 알림 {len(out)}건: " + ", ".join(e["title"][:30] for e in out))
+
+    # --- 장 시작 1시간 뒤 점검 알림
+    def brief_check(self, ts, now_obj, idx_entries, alerts):
+        sc = self.scfg
+        if not sc.get("enabled", True):
+            return
+        bs = self.state.setdefault("brief", {})
+        for mkt in ("kr", "us"):
+            if not sc.get(mkt, True):
+                continue
+            op = brief_open(mkt, ts)
+            fire = (op or 0) + float(sc[f"{mkt}_after_open_minutes"]) * 60
+            if not op or not (fire <= ts <= fire + 90 * 60) or bs.get(mkt) == op:
+                continue
+            syms = ("KOSPI", "KOSDAQ") if mkt == "kr" else (".INX", ".IXIC")
+            ix = [e for e in idx_entries if e.get("symbol") in syms and not e.get("missing")]
+            if not any(e.get("st") == "OPEN" for e in ix):
+                continue  # 휴장일
+            bs[mkt] = op
+            kinds = ("kr_stock",) if mkt == "kr" else ("us_stock",)
+            sells = [r for r in now_obj["sell"] if r.get("kind") in kinds and self.sell_repeat_ok(r, ts)]
+            n = int(sc.get("brief_picks", 3))
+            buys = [p for p in now_obj["buy"] if p.get("mkt") == mkt][:n]
+            risks = [p for p in now_obj["risk"] if p.get("mkt") == mkt][:n]
+            mood = " · ".join(f"{e['name']} {_fmt_pct(e.get('pct'))}" for e in ix)
+            when = datetime.fromtimestamp(ts, KST).strftime("%H:%M")
+            head = embed_brief_head(mkt, when, mood, [("보유 정리 검토", len(sells)), ("진입 검토", len(buys)),
+                                                      ("위험", len(risks))], self.dash)
+            alerts.extend([head] + [embed_sell(r) for r in sells] + [embed_pick(p) for p in buys + risks])
+            log(f"{BRIEF_LABEL[mkt]} 장 점검 알림: 정리 {len(sells)} · 진입 {len(buys)} · 위험 {len(risks)}")
+
     # --- 시세
     def market_tick(self, ts, alerts):
         """지수·종목 시세를 받아 market.json 내용을 만듭니다. 상태가 바뀌었으면 True."""
@@ -1596,7 +2779,8 @@ class Radar:
         if not m.get("enabled", True):
             self.market_text = None
             return update_status(self.state, "market", None, "꺼짐 (config.json)", alerts)
-        if ts < self.next["market"]:
+        disc_due = self.dcfg.get("enabled", True) and (ts >= self.next["disc"] or (self.dart_all_on() and ts >= self.next["dall"]))
+        if ts < self.next["market"] and not disc_due:
             return False
         cache = self.mcache
         if cache.get("src") != "naver":  # 예전(Yahoo) 캐시는 버려요
@@ -1629,184 +2813,227 @@ class Radar:
         def by_kind(kind):
             return [t for t in targets if t["kind"] == kind]
 
-        # 1) 한 번에 여러 개 받는 것들
-        def rows_of(obj):
-            out = {}
-            for d in (obj.get("datas") or []) if isinstance(obj, dict) else []:
-                if isinstance(d, dict):
-                    for k in ("itemCode", "reutersCode", "symbolCode", "code"):
-                        if d.get(k):
-                            out[str(d[k])] = d
-            return out
-
-        usmap = cache.setdefault("usmap", {})
-        usfail = cache.setdefault("usfail", {})
-        usx = cache.setdefault("usx", {})
-        for t in targets:
-            if t["kind"] == "us_stock":
-                t["rcode"] = usmap.get(t["code"]) or t["code"]
-
-        def qcode(t):
-            return t.get("rcode") or t["code"]
-
-        for kind, path in (("kr_stock", "domestic/stock"), ("kr_index", "domestic/index"),
-                           ("world_index", "worldstock/index"), ("us_stock", "worldstock/stock")):
-            group = by_kind(kind)
-            for i in range(0, len(group), 20):
-                part = group[i:i + 20]
-                try:
-                    rows = rows_of(json.loads(naver_get(f"{NAVER_POLL}/{path}/" +
-                                                        ",".join(urllib.parse.quote(qcode(t), safe="") for t in part))))
-                    if not rows:
-                        raise RuntimeError("빈 응답")
-                except Exception as e:  # noqa: BLE001
-                    if len(part) == 1:
-                        errors[part[0]["name"]] = _trim(str(e), 80)
-                        continue
-                    rows = {}
-                    for j, t in enumerate(part):  # 묶음이 실패하면 하나씩 다시 (코드 하나가 틀린 경우 대비)
-                        try:
-                            rows.update(rows_of(json.loads(naver_get(f"{NAVER_POLL}/{path}/" +
-                                                                     urllib.parse.quote(qcode(t), safe="")))))
-                        except Exception as e2:  # noqa: BLE001
-                            errors[t["name"]] = _trim(str(e2), 80)
-                            if j == 0 and len(part) > 1:  # 첫 개도 안 되면 서버·인터넷 문제 → 나머지는 건너뜀
-                                for rest in part[1:]:
-                                    errors[rest["name"]] = errors[t["name"]]
-                                break
-                        time.sleep(0.2)
-                for t in part:
-                    d = rows.get(qcode(t))
-                    # 미국 주식 코드를 못 찾으면 거래소 꼬리표(.O 나스닥 / .N·없음 뉴욕 / .K 아멕스)를 붙여 한 번 찾아봐요
-                    if d is None and kind == "us_stock" and "." not in t["code"] and ts - usfail.get(t["code"], 0) > 6 * 3600:
-                        for cand in (t["code"] + ".O", t["code"] + ".N", t["code"] + ".K"):
-                            try:
-                                got = rows_of(json.loads(naver_get(f"{NAVER_POLL}/{path}/" + urllib.parse.quote(cand, safe=""))))
-                            except Exception:  # noqa: BLE001
-                                got = {}
-                            time.sleep(0.2)
-                            if cand in got:
-                                d, usmap[t["code"]], t["rcode"] = got[cand], cand, cand
-                                break
-                        else:
-                            usfail[t["code"]] = ts
-                    if d is None:
-                        errors.setdefault(t["name"], "응답에 없음")
-                        continue
-                    errors.pop(t["name"], None)
-                    if kind == "us_stock":
-                        ex = d.get("stockExchangeType")
-                        name = (ex.get("name") or ex.get("code")) if isinstance(ex, dict) else (ex or d.get("stockExchangeName"))
-                        if name:
-                            usx[t["code"]] = str(name).upper()
-                    store(t, parse_poll_row(d))
-                time.sleep(0.2)
-        # 2) 환율·유가·금·국채
-        for t in by_kind("marketindex"):
-            try:
-                store(t, parse_marketindex(json.loads(naver_get(
-                    f"{NAVER_MI}/productDetail?category={t['category']}&reutersCode={urllib.parse.quote(t['code'], safe='')}"))))
-            except Exception as e:  # noqa: BLE001
-                errors[t["name"]] = _trim(str(e), 80)
-            time.sleep(0.2)
-        # 3) 국내 1분 시세로 당일 흐름 채우기 (장중 15분마다, 장 끝나고 한 번)
-        imin = float(m["intraday_minutes"]) * 60
-        for t in targets:
-            if t["kind"] not in ("kr_stock", "kr_index"):
-                continue
-            key = t["kind"] + ":" + t["code"]
-            q = cache["q"].get(key) or {}
-            last = cache["ifetch"].get(key, 0)
-            ses = session_window(t["kind"], ts)
-            need = (q.get("status") == "OPEN" and ts - last >= imin) or (ses and last < ses[1] <= ts)
-            if not need or ts - cache["hfail"].get("i:" + key, 0) < 1800:
-                continue
-            try:
-                pts = fetch_minutes(t)
-                if pts:
-                    cache["i"][key] = [list(p) for p in pts]
-                cache["ifetch"][key] = ts
-            except Exception:  # noqa: BLE001 - 다음에 다시
-                cache["hfail"]["i:" + key] = ts
-            time.sleep(0.2)
-        # 4) 일봉 (6시간마다)
-        hist_s = float(m["history_hours"]) * 3600
-        for t in targets:
-            key = t["kind"] + ":" + t["code"]
-            h = cache["h"].get(key)
-            if (h and ts - h.get("at", 0) < hist_s) or ts - cache["hfail"].get(key, 0) < 1800:
-                continue
-            if t["kind"] == "us_stock":
-                rc = qcode(t)
-                t["exch"] = usx.get(t["code"]) or t.get("exchange") or ("NASDAQ" if rc.endswith(".O") else "NYSE")
-            try:
-                cache["h"][key] = dict(fetch_daily(t), at=ts)
-            except Exception as e:  # noqa: BLE001
-                cache["hfail"][key] = ts
-                log(f"일봉 못 받음 ({t['name']}): {e}")
-            time.sleep(0.2)
-
-        # 5) 종목 뉴스 (30분마다). 알림은 제목에 종목명이 있고 강한 표현일 때만, 종목·방향별 쿨다운
+        # 시세·뉴스는 제 간격(장중 2분)에만. 발굴·공시만 차례면 받아 둔 시세로 화면만 새로 만들어요.
+        quotes_due = ts >= self.next["market"]
         news = cache.setdefault("news", {})
-        nat = cache.setdefault("news_at", {})
-        nseen = cache.setdefault("news_seen", {})
         ntypes = m.get("news_types") or []
-        npolicy = ALERT_LEVELS.get(m.get("news_alert", "keywords"), set())  # 예전 news_discord 는 v2.7부터 안 써요
-        nretry = cache.setdefault("news_retry", {})
         news_err = 0
-        for t in targets:
-            if (t.get("type") not in ntypes or ts - nat.get(t["code"], 0) < float(m["news_minutes"]) * 60
-                    or ts < nretry.get(t["code"], 0)):
-                continue
-            first = t["code"] not in nat  # 처음 받는 종목은 기준만 잡고 알림 없음
-            if news_err >= 3:  # 뉴스 서버가 막혔으면 나머지는 10분 뒤에
-                nretry[t["code"]] = ts + 600
-                continue
-            try:
-                items = fetch_news(t["news_q"])
-                nat[t["code"]] = ts
-                nretry.pop(t["code"], None)
-            except Exception as e:  # noqa: BLE001
-                nretry[t["code"]] = ts + 600  # 10분 뒤 다시
-                news_err += 1
-                log(f"뉴스 못 받음 ({t['name']}): {e}")
-                continue
-            fresh = {"danger": [], "good": []}
-            for it in items:
-                it["level"] = news_level(it["title"], m)
-                it["first_seen"] = nseen.setdefault(it["id"], int(ts))
-                if first or it["first_seen"] != int(ts) or (it.get("time") and ts - it["time"] > 2 * 86400):
-                    continue
-                lv = news_alert_level(it["title"], m)
-                if lv and lv in npolicy and news_mentions(it["title"], t.get("aliases", []), t.get("news_exclude", [])):
-                    fresh[lv].append(it)
-            for lv, group in fresh.items():
-                if group and self.news_alert_ok(t["code"], lv, ts, m):
-                    alerts.append(embed_news_group(t["name"], t.get("held", True), lv, group))
-            news[t["code"]] = items
-            time.sleep(0.3)
-        for k in [k for k, v in nseen.items() if ts - v > 14 * 86400]:
-            del nseen[k]
+        if quotes_due:
+            # 1) 한 번에 여러 개 받는 것들
+            def rows_of(obj):
+                out = {}
+                for d in (obj.get("datas") or []) if isinstance(obj, dict) else []:
+                    if isinstance(d, dict):
+                        for k in ("itemCode", "reutersCode", "symbolCode", "code"):
+                            if d.get(k):
+                                out[str(d[k])] = d
+                return out
 
-        # 다음 확인: 열린 시장이 있으면 짧게
-        any_open = any((q or {}).get("status") == "OPEN" for q in cache["q"].values())
-        weekday = now().weekday() < 5
-        busy = any_open or (weekday and any(t["kind"] == "marketindex" for t in targets))
-        if not ok and errors:
-            self.next["market"] = ts + 300
-        else:
-            self.next["market"] = ts + (float(m["open_seconds"]) if busy else float(m["closed_minutes"]) * 60)
+            usmap = cache.setdefault("usmap", {})
+            usfail = cache.setdefault("usfail", {})
+            usx = cache.setdefault("usx", {})
+            for t in targets:
+                if t["kind"] == "us_stock":
+                    t["rcode"] = usmap.get(t["code"]) or t["code"]
+
+            def qcode(t):
+                return t.get("rcode") or t["code"]
+
+            for kind, path in (("kr_stock", "domestic/stock"), ("kr_index", "domestic/index"),
+                               ("world_index", "worldstock/index"), ("us_stock", "worldstock/stock")):
+                group = by_kind(kind)
+                for i in range(0, len(group), 20):
+                    part = group[i:i + 20]
+                    try:
+                        rows = rows_of(json.loads(naver_get(f"{NAVER_POLL}/{path}/" +
+                                                            ",".join(urllib.parse.quote(qcode(t), safe="") for t in part))))
+                        if not rows:
+                            raise RuntimeError("빈 응답")
+                    except Exception as e:  # noqa: BLE001
+                        if len(part) == 1:
+                            errors[part[0]["name"]] = _trim(str(e), 80)
+                            continue
+                        rows = {}
+                        for j, t in enumerate(part):  # 묶음이 실패하면 하나씩 다시 (코드 하나가 틀린 경우 대비)
+                            try:
+                                rows.update(rows_of(json.loads(naver_get(f"{NAVER_POLL}/{path}/" +
+                                                                         urllib.parse.quote(qcode(t), safe="")))))
+                            except Exception as e2:  # noqa: BLE001
+                                errors[t["name"]] = _trim(str(e2), 80)
+                                if j == 0 and len(part) > 1:  # 첫 개도 안 되면 서버·인터넷 문제 → 나머지는 건너뜀
+                                    for rest in part[1:]:
+                                        errors[rest["name"]] = errors[t["name"]]
+                                    break
+                            time.sleep(0.2)
+                    for t in part:
+                        d = rows.get(qcode(t))
+                        # 미국 주식 코드를 못 찾으면 거래소 꼬리표(.O 나스닥 / .N·없음 뉴욕 / .K 아멕스)를 붙여 한 번 찾아봐요
+                        if d is None and kind == "us_stock" and "." not in t["code"] and ts - usfail.get(t["code"], 0) > 6 * 3600:
+                            for cand in (t["code"] + ".O", t["code"] + ".N", t["code"] + ".K"):
+                                try:
+                                    got = rows_of(json.loads(naver_get(f"{NAVER_POLL}/{path}/" + urllib.parse.quote(cand, safe=""))))
+                                except Exception:  # noqa: BLE001
+                                    got = {}
+                                time.sleep(0.2)
+                                if cand in got:
+                                    d, usmap[t["code"]], t["rcode"] = got[cand], cand, cand
+                                    break
+                            else:
+                                usfail[t["code"]] = ts
+                        if d is None:
+                            errors.setdefault(t["name"], "응답에 없음")
+                            continue
+                        errors.pop(t["name"], None)
+                        if kind == "us_stock":
+                            ex = d.get("stockExchangeType")
+                            name = (ex.get("name") or ex.get("code")) if isinstance(ex, dict) else (ex or d.get("stockExchangeName"))
+                            if name:
+                                usx[t["code"]] = str(name).upper()
+                        store(t, parse_poll_row(d))
+                    time.sleep(0.2)
+            # 2) 환율·유가·금·국채
+            for t in by_kind("marketindex"):
+                try:
+                    store(t, parse_marketindex(json.loads(naver_get(
+                        f"{NAVER_MI}/productDetail?category={t['category']}&reutersCode={urllib.parse.quote(t['code'], safe='')}"))))
+                except Exception as e:  # noqa: BLE001
+                    errors[t["name"]] = _trim(str(e), 80)
+                time.sleep(0.2)
+            # 3) 국내 1분 시세로 당일 흐름 채우기 (장중 15분마다, 장 끝나고 한 번)
+            imin = float(m["intraday_minutes"]) * 60
+            for t in targets:
+                if t["kind"] not in ("kr_stock", "kr_index"):
+                    continue
+                key = t["kind"] + ":" + t["code"]
+                q = cache["q"].get(key) or {}
+                last = cache["ifetch"].get(key, 0)
+                ses = session_window(t["kind"], ts)
+                need = (q.get("status") == "OPEN" and ts - last >= imin) or (ses and last < ses[1] <= ts)
+                if not need or ts - cache["hfail"].get("i:" + key, 0) < 1800:
+                    continue
+                try:
+                    pts = fetch_minutes(t)
+                    if pts:
+                        cache["i"][key] = [list(p) for p in pts]
+                    cache["ifetch"][key] = ts
+                except Exception:  # noqa: BLE001 - 다음에 다시
+                    cache["hfail"]["i:" + key] = ts
+                time.sleep(0.2)
+            # 4) 일봉 (6시간마다)
+            hist_s = float(m["history_hours"]) * 3600
+            for t in targets:
+                key = t["kind"] + ":" + t["code"]
+                h = cache["h"].get(key)
+                if (h and ts - h.get("at", 0) < hist_s) or ts - cache["hfail"].get(key, 0) < 1800:
+                    continue
+                if t["kind"] == "us_stock":
+                    rc = qcode(t)
+                    t["exch"] = usx.get(t["code"]) or t.get("exchange") or ("NASDAQ" if rc.endswith(".O") else "NYSE")
+                try:
+                    cache["h"][key] = dict(fetch_daily(t), at=ts)
+                except Exception as e:  # noqa: BLE001
+                    cache["hfail"][key] = ts
+                    log(f"일봉 못 받음 ({t['name']}): {e}")
+                time.sleep(0.2)
+
+            # 5) 종목 뉴스 (30분마다). 알림은 제목에 종목명이 있고 강한 표현일 때만, 종목·방향별 쿨다운
+            news = cache.setdefault("news", {})
+            nat = cache.setdefault("news_at", {})
+            nseen = cache.setdefault("news_seen", {})
+            ntypes = m.get("news_types") or []
+            npolicy = ALERT_LEVELS.get(m.get("news_alert", "keywords"), set())  # 예전 news_discord 는 v2.7부터 안 써요
+            nretry = cache.setdefault("news_retry", {})
+            nstory = cache.setdefault("news_story", {})   # 알림 보낸 소식 (같은 소식을 다시 알리지 않게)
+            news_err = 0
+            idf = news_idf([x.get("title", "") for v in news.values() for x in v] +
+                           [x.get("title", "") for x in (cache.get("disc", {}).get("pool") or {}).values()])
+            for t in targets:
+                if (t.get("type") not in ntypes or ts - nat.get(t["code"], 0) < float(m["news_minutes"]) * 60
+                        or ts < nretry.get(t["code"], 0)):
+                    continue
+                first = t["code"] not in nat  # 처음 받는 종목은 기준만 잡고 알림 없음
+                if news_err >= 3 or gnews_blocked(cache, ts):  # 뉴스 서버가 막혔으면 나머지는 나중에
+                    nretry[t["code"]] = max(ts + 600, (cache.get("gnews") or {}).get("until", 0))
+                    continue
+                try:
+                    items = fetch_news(t["news_q"], limit=int(m.get("news_fetch", 30)))
+                    nat[t["code"]] = ts
+                    nretry.pop(t["code"], None)
+                    gnews_note(cache, ts, None)
+                except Exception as e:  # noqa: BLE001
+                    nretry[t["code"]] = ts + 600  # 10분 뒤 다시
+                    news_err += 1
+                    gnews_note(cache, ts, e)
+                    log(f"뉴스 못 받음 ({t['name']}): {e}")
+                    continue
+                items = [it for it in items if not news_noise(it["title"])]
+                if t.get("type") in ("stock", "us") and t.get("aliases"):
+                    # 종목 이름이 제목에 없는 기사(업종 기사·광고·다른 회사 기사)는 빼요
+                    items = [it for it in items if news_mentions(it["title"], t["aliases"], t.get("news_exclude", []))]
+                drop = t.get("aliases", [])
+                told = [x for x in nstory.get(t["code"], []) if ts - x[0] < 3 * 86400]
+                fresh = {"danger": [], "good": []}
+                for it in items:
+                    it["level"] = news_level(it["title"], m)
+                    it["first_seen"] = nseen.setdefault(it["id"], int(ts))
+                    if first or it["first_seen"] != int(ts) or (it.get("time") and ts - it["time"] > 2 * 86400):
+                        continue
+                    lv = news_alert_level(it["title"], m)
+                    if not (lv and lv in npolicy and news_mentions(it["title"], t.get("aliases", []), t.get("news_exclude", []))):
+                        continue
+                    if any(news_same(it, {"title": x[1]}, idf, drop) for x in told):
+                        continue  # 이미 알린 소식을 다른 매체가 다시 쓴 기사
+                    fresh[lv].append(it)
+                for lv, group in fresh.items():
+                    if group and self.news_alert_ok(t["code"], lv, ts, m):
+                        for g in cluster_news(group, idf, drop):
+                            alerts.append(embed_news_group(t["name"], t.get("held", True), lv, g))
+                            told.append([int(ts), g[0]["title"]])
+                nstory[t["code"]] = told[-30:]
+                news[t["code"]] = [story_item(g) for g in sorted(cluster_news(items, idf, drop),
+                                                                 key=lambda g: -max((x.get("time") or 0) for x in g))][:8]
+                time.sleep(0.3)
+            for k in [k for k, v in nseen.items() if ts - v > 14 * 86400]:
+                del nseen[k]
+            for code in [c for c in news if not any(t["code"] == c for t in targets)]:
+                news.pop(code, None)  # config 에서 뺀 종목
+
+            # 다음 확인: 열린 시장이 있으면 짧게
+            any_open = any((q or {}).get("status") == "OPEN" for q in cache["q"].values())
+            weekday = now().weekday() < 5
+            busy = any_open or (weekday and any(t["kind"] == "marketindex" for t in targets))
+            if not ok and errors:
+                self.next["market"] = ts + 300
+            else:
+                self.next["market"] = ts + (float(m["open_seconds"]) if busy else float(m["closed_minutes"]) * 60)
 
         stamps = [q.get("at", 0) for q in cache["q"].values()]
         idx_entries = [market_entry(x, cache, ts) for x in targets if x["kind"] not in ("kr_stock", "us_stock")]
         dart_items = (load_json(DATA_PATH, {}) or {}).get("dart", [])
         ctx = outlook_ctx(idx_entries, news, dart_items)
         stk_entries = [market_entry(x, cache, ts, ctx) for x in targets if x["kind"] in ("kr_stock", "us_stock")]
+        comps = {c["stock_code"]: c for c in self.cfg.get("dart", {}).get("companies", [])}
+        for e in stk_entries:
+            c = comps.get(e.get("code")) or {}
+            bp = c.get("buy_price")
+            if is_held(c) and isinstance(bp, (int, float)) and not isinstance(bp, bool) and bp > 0:
+                e["buy"] = bp
+                if e.get("price") is not None:
+                    e["gain"] = round((e["price"] / bp - 1) * 100, 2)
+        try:
+            found = self.discover(ts, cache, m, ctx, disc_due, targets)
+        except Exception as e:  # noqa: BLE001 - 발굴 문제로 시세·공시가 멈추면 안 돼요
+            log(f"종목 발굴 오류: {e!r}")
+            found = {"picks": [], "stories": [], "scan": {"err": _trim(str(e), 200)}}
+        sells = self.reviews(stk_entries, cache, ctx)
+        now_obj = self.now_payload(ts, found, sells)
+        self.instant_check(ts, now_obj, alerts)
+        self.brief_check(ts, now_obj, idx_entries, alerts)
         payload = {"updated_at": datetime.fromtimestamp(max(stamps), KST).isoformat(timespec="seconds") if stamps else "",
                    "source": "네이버 증권",
                    "news": {code: items for code, items in news.items()
                             if any(t["code"] == code and t.get("type") in ntypes for t in targets)},
-                   "indices": idx_entries, "stocks": stk_entries,
+                   "indices": idx_entries, "stocks": stk_entries, "now": now_obj,
                    "outlook_stats": track_outlooks(cache, stk_entries, targets, ts)}
         self.market_text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))  # 자주 올리니 공백 없이
 
@@ -1825,6 +3052,8 @@ class Radar:
         msg = f"정상 · 지수 {n_ix}개 · 종목 {n_st}개"
         if news_err:
             msg += f" · 뉴스 {news_err}곳 못 받음"
+        if gnews_blocked(cache, ts):
+            msg += f" · 구글 뉴스 요청 제한으로 {datetime.fromtimestamp(cache['gnews']['until'], KST):%H:%M}까지 쉬는 중"
         if errors:
             msg += " · 못 받은 것: " + ", ".join(errors)
         return update_status(self.state, "market", True, msg, alerts)
@@ -2135,6 +3364,10 @@ class Radar:
         nxt = min(self.next["dart"], self.next["g2b"])
         if self.mcfg.get("enabled", True):
             nxt = min(nxt, self.next["market"])
+            if self.dcfg.get("enabled", True):
+                nxt = min(nxt, self.next["disc"])
+                if self.dart_all_on():
+                    nxt = min(nxt, self.next["dall"])
         if self.gh:
             up = self.last_alive_upload + self.sched["alive_minutes"] * 60
             if self.saved_data_text != self.uploaded_data_text:

@@ -29,6 +29,30 @@
   "send": "alerts"
  },
 
+ "signals": {
+  "enabled": true,
+  "kr_after_open_minutes": 60,
+  "us_after_open_minutes": 60,
+  "take_profit_pct": 30,
+  "trail_pct": 8,
+  "stop_loss_pct": -10,
+  "brief_picks": 3,
+  "include_etf": false,
+  "instant": true,
+  "instant_daily_max": 6
+ },
+
+ "discover": {
+  "enabled": true,
+  "every_minutes": 2,
+  "always": ["특징주"],
+  "queries": ["주가 급등", "주가 급락", "수주 공급계약 주가", "목표주가 상향", "목표주가 하향",
+              "실적 발표 주가", "뉴욕증시 특징주", "미국 주식 급등", "미국 주식 급락"],
+  "dart_all": true,
+  "dart_seconds": 60,
+  "exclude": []
+ },
+
  "dart": {
   "enabled": true,
   "lookback_days": 3,
@@ -36,7 +60,7 @@
   "alert_unheld": "keywords",
   "companies": [
    {"name": "한화시스템", "stock_code": "272210", "held": true},
-   {"name": "LIG D&A", "stock_code": "079550", "held": true, "alias": ["LIG넥스원"]},
+   {"name": "LIG D&A", "stock_code": "079550", "held": true, "alias": ["LIG넥스원"], "buy_price": 340000},
    {"name": "한화솔루션", "stock_code": "009830", "held": true},
    {"name": "삼성전자", "stock_code": "005930", "held": true},
    {"name": "현대차", "stock_code": "005380", "held": true, "alias": ["현대자동차"]},
