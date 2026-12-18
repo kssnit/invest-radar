@@ -688,7 +688,10 @@
   // 브라우저에서 바로 받을 수 있는 건 국내뿐이에요. 미국·환율·원자재는 봇이 2분마다 올리는 값을 써요.
   var LIVE = {}, LIVE_PTS = {}, LIVE_AT = 0, LIVE_MS = 7000, LIVE_ERR = 0, liveTimer = 0;
   var LIVE_URL = "https://polling.finance.naver.com/api/realtime?query=";
-  function liveKey(e) { return e.kind === "kr_index" ? e.symbol : e.kind === "kr_stock" ? e.code : ""; }
+  function liveKey(e) {
+    return e.kind === "kr_index" || e.kind === "world_index" || e.kind === "marketindex" ? e.symbol :
+      e.kind === "kr_stock" ? e.code : e.kind === "us_stock" ? (e.rc || e.symbol) : "";
+  }
   function jsonp(url, ms) {
     return new Promise(function (resolve, reject) {
       var name = "__radar" + Math.random().toString(36).slice(2), s = document.createElement("script");
@@ -761,14 +764,117 @@
       e._live = true;
     });
   }
+  function hms(t) { return hhmm(t) + ":" + ("0" + new Date(t).getSeconds()).slice(-2); }
   function renderLiveBadge() {
-    var b = $("liveBadge"), on = LIVE_AT && Date.now() - LIVE_AT < 90000;
-    b.className = "live" + (on ? " on" : "");
-    b.textContent = on ? "국내 실시간 · " + Math.round(LIVE_MS / 1000) + "초마다 · " + hhmm(LIVE_AT) + ":" + ("0" + new Date(LIVE_AT).getSeconds()).slice(-2)
-      : LIVE_ERR ? "국내 실시간 연결 안 됨 (봇 시세로 보여줘요)" : "";
-    var sl = $("sheetLive"), e = bySym(ui.sel);
-    if (sl) sl.textContent = e && e._live && on ? "실시간 · " + Math.round(LIVE_MS / 1000) + "초마다 갱신" :
-      e && e.kind && (e.kind === "us_stock" || e.kind === "world_index" || e.kind === "marketindex") ? "미국·환율은 봇이 2분마다 올린 값이에요 (최대 몇 분 늦을 수 있어요)" : "";
+    var b = $("liveBadge"), on = LIVE_AT && Date.now() - LIVE_AT < 90000, pon = PROXY_AT && Date.now() - PROXY_AT < 150000;
+    var parts = [];
+    if (on) parts.push("국내 " + Math.round(LIVE_MS / 1000) + "초");
+    else if (LIVE_ERR && !pon) parts.push("국내 실시간 연결 안 됨");
+    if (pon) parts.push("미국·환율 " + Math.round(proxyMs() / 1000) + "초");
+    else if (PROXY && PROXY_ERR) parts.push("중계 서버 연결 안 됨");
+    var last = Math.max(LIVE_AT || 0, PROXY_AT || 0);
+    b.className = "live" + (on || pon ? " on" : "");
+    b.textContent = parts.length ? "실시간 · " + parts.join(" · ") + (last ? " · " + hms(last) : "") + (!on && !pon ? " (봇 시세로 보여줘요)" : "") : "";
+    var sl = $("sheetLive"), e = bySym(ui.sel), us = e && (e.kind === "us_stock" || e.kind === "world_index" || e.kind === "marketindex");
+    if (sl) sl.textContent = e && e._live && (us ? pon : on) ? "실시간 · " + Math.round((us ? proxyMs() : LIVE_MS) / 1000) + "초마다 갱신" + (us ? " (중계 서버)" : "") :
+      us ? "미국·환율은 봇이 2분마다 올린 값이에요 (최대 몇 분 늦을 수 있어요)" : "";
+  }
+
+  // ---------- 중계 서버 (Cloudflare Worker): 미국 주식·지수, 환율, 원자재도 실시간으로
+  // docs/live.json 의 proxy 에 주소가 있을 때만 써요. 국내는 바로 받기가 안 될 때만 중계로 받아요.
+  var PROXY = "", PROXY_AT = 0, PROXY_ERR = 0, proxyTimer = 0;
+  var NV_POLL = "https://polling.finance.naver.com/api/realtime", NV_MI = "https://m.stock.naver.com/front-api/marketIndex/productDetail";
+  function loadProxy() {
+    if (window.__PREVIEW_PROXY__ !== undefined) { PROXY = window.__PREVIEW_PROXY__; if (PROXY) proxyTick(); return; }
+    getJSON("live.json").then(function (j) { PROXY = (j && j.proxy ? String(j.proxy).trim() : ""); if (PROXY) proxyTick(); }, function () { /* 없음 */ });
+  }
+  function usOpen() { return entries().some(function (e) { return (e.kind === "world_index" || e.kind === "us_stock") && isOpen(e); }); }
+  function proxyMs() {
+    if (usOpen()) return LIVE_MS;
+    var p = kstParts(Date.now()), d = new Date(Date.parse(p.year + "-" + p.month + "-" + p.day + "T12:00:00Z")).getUTCDay();
+    return d >= 1 && d <= 5 ? 20000 : 60000;   // 미국 장 밖: 환율·원자재만 천천히
+  }
+  function miCat(e) {
+    if (e.cat) return e.cat;
+    var s = e.symbol || "";
+    return /^FX_/.test(s) ? "exchange" : /=RR$/.test(s) ? "bond" : /^(GC|SI|HG|PL|PA)/.test(s) ? "metals" : /^(CL|NG|BZ|HO|RB)/.test(s) ? "energy" : "exchange";
+  }
+  function proxyPlan() {
+    var us = {}, wi = {}, kr = {}, kri = {}, mi = [];
+    entries().forEach(function (e) {
+      if (e.missing) return;
+      if (e.kind === "us_stock") us[e.rc || e.symbol] = 1;
+      else if (e.kind === "world_index") wi[e.symbol] = 1;
+      else if (e.kind === "marketindex") mi.push([NV_MI + "?category=" + miCat(e) + "&reutersCode=" + encodeURIComponent(e.symbol), e.symbol]);
+      else if (LIVE_ERR >= 2 && e.kind === "kr_stock" && e.code) kr[e.code] = 1;
+      else if (LIVE_ERR >= 2 && e.kind === "kr_index") kri[e.symbol] = 1;
+    });
+    var plan = [];
+    function batch(path, keys) {
+      for (var i = 0; i < keys.length; i += 20) plan.push([NV_POLL + "/" + path + "/" + keys.slice(i, i + 20).map(encodeURIComponent).join(","), ""]);
+    }
+    batch("worldstock/stock", Object.keys(us)); batch("worldstock/index", Object.keys(wi));
+    batch("domestic/stock", Object.keys(kr)); batch("domestic/index", Object.keys(kri));
+    return plan.concat(mi).slice(0, 12);
+  }
+  function nnum(v) {
+    if (v == null || v === "") return null;
+    if (typeof v === "number") return v;
+    var x = parseFloat(String(v).replace(/,/g, "").replace("+", "").replace("\u2212", "-"));
+    return isNaN(x) ? null : x;
+  }
+  function sgnd(v, dir) { var x = nnum(v), nm = dir && typeof dir === "object" ? dir.name : dir; return x != null && x > 0 && (nm === "FALLING" || nm === "LOWER_LIMIT") ? -x : x; }
+  function rawOf(d, k) { return d[k + "Raw"] != null ? d[k + "Raw"] : d[k]; }
+  function putLive(key, L, appendAlways) {
+    if (!key || L.price == null) return;
+    if (L.chg != null) L.prev = L.price - L.chg;
+    LIVE[key] = L;
+    if (L.st === "OPEN" || appendAlways) {
+      var arr = LIVE_PTS[key] || (LIVE_PTS[key] = []), now = Date.now();
+      if (!arr.length || now - arr[arr.length - 1].t >= 4000) arr.push({ t: now, v: L.price });
+      if (arr.length > 5000) arr.splice(0, arr.length - 5000);
+    }
+  }
+  function proxyTick() {
+    clearTimeout(proxyTimer);
+    if (!PROXY) return;
+    if (document.hidden) { proxyTimer = setTimeout(proxyTick, 15000); return; }
+    var plan = proxyPlan();
+    if (!plan.length) { proxyTimer = setTimeout(proxyTick, 30000); return; }
+    var qs = plan.map(function (p) { return "u=" + encodeURIComponent(p[0]); }).join("&");
+    fetch(PROXY + (PROXY.indexOf("?") < 0 ? "?" : "&") + qs, { cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (j) {
+        var t = j.t || Date.now(), got = 0;
+        (j.results || []).forEach(function (res, i) {
+          if (res.status !== 200 || !res.body) return;
+          var obj; try { obj = JSON.parse(res.body); } catch (e) { return; }
+          var mi = plan[i] && plan[i][1];
+          if (mi) {   // 환율·원자재 한 종목
+            var r = obj.result || obj, dir = r.fluctuationsType;
+            putLive(mi, { price: nnum(r.calcPrice) || nnum(r.closePrice), chg: sgnd(r.fluctuations, dir), pct: sgnd(r.fluctuationsRatio, dir),
+              high: nnum(r.highPrice), low: nnum(r.lowPrice), st: "OPEN", t: Date.parse(r.localTradedAt) || t }, true);
+            got++;
+            return;
+          }
+          (obj.datas || []).forEach(function (d) {
+            var dir = d.compareToPreviousPrice, L = { price: nnum(rawOf(d, "closePrice")), chg: sgnd(rawOf(d, "compareToPreviousClosePrice"), dir),
+              pct: sgnd(rawOf(d, "fluctuationsRatio"), dir), high: nnum(rawOf(d, "highPrice")), low: nnum(rawOf(d, "lowPrice")),
+              vol: nnum(rawOf(d, "accumulatedTradingVolume")), st: d.marketStatus, t: Date.parse(d.localTradedAt) || t };
+            ["itemCode", "reutersCode", "symbolCode", "code"].forEach(function (k) { if (d[k]) putLive(String(d[k]), Object.assign({}, L)); });
+            got++;
+          });
+        });
+        if (!got) throw new Error("받은 값 없음");
+        PROXY_AT = Date.now(); PROXY_ERR = 0;
+        applyLive(); renderLive();
+        proxyTimer = setTimeout(proxyTick, proxyMs());
+      })
+      .catch(function () {
+        PROXY_ERR++;
+        renderLiveBadge();
+        proxyTimer = setTimeout(proxyTick, Math.min(300000, 20000 * PROXY_ERR));
+      });
   }
   function renderLive() {
     renderLiveBadge(); renderStrip(); renderSummary();
@@ -1726,14 +1832,14 @@
     renderPills(); renderSessions(); renderLiveBadge(); renderStrip(); renderSummary(); renderEvents();
     renderHoldSeg(); renderCards(); renderFeedSegs(); renderFeed(); renderNow(); showTab(ui.tab);
     if (!$("sheet").hidden) { renderChart(); renderWhy(); }
-    if (!liveTimer) liveTick();
+    if (!liveTimer) { liveTick(); loadProxy(); }
     if (!OPENED_HASH) {   // 주소에 #종목 이 있으면 (새로고침해도) 그 종목 상세를 다시 열어요
       OPENED_HASH = true;
       var hs = decodeURIComponent((location.hash || "").slice(1));
       if (hs && bySym(hs)) openDetail(hs);
     }
     $("foot").innerHTML = (DATA && DATA.schedule_text ? "확인 주기 · " + esc(DATA.schedule_text) + "<br>" : "") +
-      "국내 종목·지수는 네이버 증권에서 7초마다 바로 받고, 나머지는 2분마다 봇이 올린 값을 불러와요. 공시는 DART, 입찰은 나라장터 자료예요.<br>" +
+      "국내 종목·지수는 네이버 증권에서 7초마다 바로 받아요. 미국·환율·원자재는 중계 서버를 켜 두면 실시간, 아니면 봇이 2분마다 올린 값이에요. 공시는 DART, 입찰은 나라장터 자료예요.<br>" +
       "같은 내용의 기사는 한 건으로 묶어 보여줘요. 기술 흐름·RSI·점검 신호는 참고용이고, 투자 판단의 책임은 본인에게 있어요.";
   }
 
@@ -1822,7 +1928,7 @@
   }
   setInterval(load, REFRESH_MS);
   setInterval(function () { if (DATA) { renderStrip(); renderLiveBadge(); if (ui.tab === "now") renderNow(); } }, 60000);  // 장 상태·남은 시간은 1분마다
-  document.addEventListener("visibilitychange", function () { if (!document.hidden) { load(); liveTick(); } });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) { load(); liveTick(); if (PROXY) proxyTick(); } });
   load();
   // 홈 화면 앱(PWA): https 에서만 등록
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {

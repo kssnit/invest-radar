@@ -40,7 +40,7 @@ try:
 except ImportError:  # 윈도우
     fcntl = None
 
-VERSION = "2.9-phone"
+VERSION = "2.9.1-phone"
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -1572,6 +1572,10 @@ def market_entry(tgt, cache, ts, ctx=None):
         e["code"] = tgt["code"]
         e["type"] = tgt.get("type", "stock")
         e["currency"] = "USD" if tgt["kind"] == "us_stock" else "KRW"
+    if tgt["kind"] == "us_stock":  # 네이버에서 실제로 찾은 코드 (대시보드 실시간 중계용)
+        e["rc"] = tgt.get("rcode") or cache.get("usmap", {}).get(tgt["code"]) or tgt["code"]
+    if tgt.get("category"):
+        e["cat"] = tgt["category"]
     q, h = cache.get("q", {}).get(key), cache.get("h", {}).get(key)
     if not q or q.get("price") is None:
         e["missing"] = True
