@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-18T16:56:30+09:00",
+ "saved_at": "2026-12-18T17:22:31+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -35,6 +35,18 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-12-18T16:02:30+09:00"
+  },
+  {
+   "id": "20261218000460",
+   "corp": "삼성전자",
+   "stock_code": "005930",
+   "title": "주식등의대량보유상황보고서(일반)",
+   "date": "2026-12-18",
+   "filer": "삼성물산",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261218000460",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-18T17:22:31+09:00"
   },
   {
    "id": "20261218000376",
@@ -2411,18 +2423,6 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-11-25T17:04:29+09:00"
-  },
-  {
-   "id": "20261125900681",
-   "corp": "대한광통신",
-   "stock_code": "010170",
-   "title": "회사합병결정(종속회사의주요경영사항)",
-   "date": "2026-11-25",
-   "filer": "대한광통신",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261125900681",
-   "level": "info",
-   "held": true,
-   "first_seen": "2026-11-25T17:01:29+09:00"
   }
  ],
  "g2b": [
