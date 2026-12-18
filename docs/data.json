@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-18T16:08:30+09:00",
+ "saved_at": "2026-12-18T16:10:30+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -19,7 +19,7 @@
   },
   "market": {
    "state": "ok",
-   "message": "정상 · 지수 11개 · 종목 21개 · 구글 뉴스 요청 제한으로 16:09까지 쉬는 중",
+   "message": "정상 · 지수 11개 · 종목 21개",
    "since": ""
   }
  },
@@ -35,6 +35,18 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-12-18T16:02:30+09:00"
+  },
+  {
+   "id": "20261218000339",
+   "corp": "LIG D&A",
+   "stock_code": "079550",
+   "title": "특수관계인과의내부거래",
+   "date": "2026-12-18",
+   "filer": "LIG디펜스앤에어로스페이스",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261218000339",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-18T16:10:30+09:00"
   },
   {
    "id": "20261218000337",
@@ -2411,18 +2423,6 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-11-25T17:32:30+09:00"
-  },
-  {
-   "id": "20261125000672",
-   "corp": "대한광통신",
-   "stock_code": "010170",
-   "title": "주요사항보고서(회사합병결정)",
-   "date": "2026-11-25",
-   "filer": "대한광통신",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261125000672",
-   "level": "info",
-   "held": true,
-   "first_seen": "2026-11-25T16:53:28+09:00"
   }
  ],
  "g2b": [
