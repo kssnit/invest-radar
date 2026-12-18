@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-18T16:02:30+09:00",
+ "saved_at": "2026-12-18T16:06:30+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -35,6 +35,18 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-12-18T16:02:30+09:00"
+  },
+  {
+   "id": "20261218000333",
+   "corp": "LIG D&A",
+   "stock_code": "079550",
+   "title": "동일인등출자계열회사와의상품ㆍ용역거래",
+   "date": "2026-12-18",
+   "filer": "LIG디펜스앤에어로스페이스",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261218000333",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-18T16:06:30+09:00"
   },
   {
    "id": "20261218000274",
@@ -2410,18 +2422,6 @@
    "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261125000540",
    "level": "info",
    "held": true,
-   "first_seen": "2026-11-25T15:58:28+09:00"
-  },
-  {
-   "id": "20261125000535",
-   "corp": "한화에어로스페이스",
-   "stock_code": "012450",
-   "title": "특수관계인에대한자산양도",
-   "date": "2026-11-25",
-   "filer": "한화에어로스페이스",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261125000535",
-   "level": "info",
-   "held": false,
    "first_seen": "2026-11-25T15:58:28+09:00"
   }
  ],
