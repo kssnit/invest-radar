@@ -40,7 +40,7 @@ try:
 except ImportError:  # 윈도우
     fcntl = None
 
-VERSION = "2.8-phone"
+VERSION = "2.9-phone"
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -1682,12 +1682,20 @@ def news_idf(titles):
         for w in news_tokens(t):
             df[w] = df.get(w, 0) + 1
     n = len(titles) + 1
-    return {w: max(0.2, math.log(n / (c + 0.5))) for w, c in df.items()}
+    out = {w: max(0.2, math.log(n / (c + 0.5))) for w, c in df.items()}
+    out["\0n"] = n  # 기사 수 (드문 단어 기준용)
+    return out
 
 
 def news_feat(title, drop=()):
     """비교용으로 미리 계산: (정리된 제목, 글자 조각, 핵심 단어)"""
     return news_norm(title).strip(), _bigrams(title, drop), news_tokens(title, drop)
+
+
+def _rare_cut(idf):
+    """'드문 단어' 기준: 기사가 많을수록 더 드물어야 해요 (전체의 2% 이하, 최소 5건 이하)"""
+    n = (idf or {}).get("\0n", 150)
+    return math.log(n / (max(5.0, 0.02 * n) + 0.5))
 
 
 def news_same_f(fa, fb, idf=None):
@@ -1716,7 +1724,8 @@ def news_same_f(fa, fb, idf=None):
     if over >= 0.5 and len(wa & wb) >= 2:
         return True
     # 같은 사건을 다르게 쓴 제목: 드문 핵심 단어가 2개 넘게 겹치면 (예: '반토막·고점', '브로드컴·엔비디아')
-    rare = [x for x in wa & wb if idf.get(x, 1.0) >= 2.0 and x not in _EN_STOP and not (x.isascii() and len(x) <= 2)]
+    cut = _rare_cut(idf)
+    rare = [x for x in wa & wb if idf.get(x, 1.0) >= cut and x not in _EN_STOP and not (x.isascii() and len(x) <= 2)]
     return over >= 0.3 and len(rare) >= 2
 
 
@@ -1746,7 +1755,8 @@ def cluster_news(items, idf=None, drop=(), window=3 * 86400):
             g = groups[gi]
             if abs(tt - (g[-1].get("time") or 0)) > window:
                 continue
-            if any(news_same_f(f, fb, idf) for fb in feats[gi][-6:]):
+            fg = feats[gi]
+            if news_same_f(f, fg[0], idf) or (len(fg) > 1 and sum(news_same_f(f, fb, idf) for fb in fg[-6:]) >= 2):
                 hit = gi
                 break
         if hit is None:
@@ -1955,38 +1965,51 @@ DISC_POINTS = {("good", True): 3.0, ("good", False): 2.0, ("info", False): 0.4,
 
 
 def score_stories(stories, index, mk, ts, exclude=()):
-    """소식 묶음들 → 종목별 뉴스 점수와 근거. 많이 보도될수록(매체 수) 무겁게, 오래될수록 가볍게."""
+    """소식 묶음들 → 종목별 뉴스 점수와 근거. 많이 보도될수록(매체 수) 무겁게, 오래될수록 가볍게.
+    묶음의 대표 제목에 나오거나, 묶음 안 기사 두 건 넘게 나온 종목만 그 소식의 주인공으로 봐요."""
     out = {}
     for st in stories:
         group = st["items"]
+        head = st["head"]
         mentions = {}
         for code, name, mkt, lv, strong in st.get("codes") or ():
-            mentions.setdefault(code, {"name": name, "mkt": mkt, "lv": []})["lv"].append((lv, strong))
-        for it in group if not st.get("codes") else ():
+            mentions[code] = {"name": name, "mkt": mkt, "lv": [(lv, strong)], "its": [head], "head": True}
+        for i, it in enumerate(group if not st.get("codes") else ()):
             hits = index.find(it["title"])
             at = [h[0] for h in hits]
+            seen = set()
             for s, e, name, code, mkt in hits:
-                if code in exclude:
+                if code in exclude or code in seen:
                     continue
+                seen.add(code)
                 lv, strong = seg_level(it["title"], s, mk, at)
-                mentions.setdefault(code, {"name": name, "mkt": mkt, "lv": []})["lv"].append((lv, strong))
+                mm = mentions.setdefault(code, {"name": name, "mkt": mkt, "lv": [], "its": [], "head": False})
+                mm["lv"].append((lv, strong))
+                mm["its"].append(it)
+                if it.get("title") == head.get("title"):
+                    mm["head"] = True
+        mentions = {c: mm for c, mm in mentions.items() if mm["head"] or len(mm["its"]) >= 2}
         if not mentions:
             continue
         crowd = len(mentions)
-        head = st["head"]
         age = ts - (head.get("last") or head.get("time") or ts)
         rec = 1.0 if age <= 6 * 3600 else 0.7 if age <= 24 * 3600 else 0.4
-        buzz = 1.5 if st.get("dart") else 1 + 0.5 * math.log2(max(1, head.get("nsrc", 1)))
         share = 1.0 if crowd <= 2 else 0.6 if crowd <= 4 else 0.35
         for code, mm in mentions.items():
+            if st.get("dart"):
+                nsrc, buzz = 1, 1.5
+            else:
+                nsrc = head.get("nsrc", 1) if mm["head"] else len({x.get("source") or x.get("id") for x in mm["its"]})
+                buzz = 1 + 0.5 * math.log2(max(1, nsrc))
             lvs = mm["lv"]
             strong = [x for x in lvs if x[1]]
             pick = max(set(strong or lvs), key=(strong or lvs).count)
             pts = DISC_POINTS.get(pick, 0.4)
+            show = head if mm["head"] else mm["its"][0]
             o = out.setdefault(code, {"code": code, "name": mm["name"], "mkt": mm["mkt"], "score": 0.0, "stories": []})
             o["score"] += pts * buzz * share * rec
-            o["stories"].append({"title": head["title"], "url": head.get("url", ""), "source": head.get("source", ""),
-                                 "time": head.get("time"), "n": head.get("nsrc", 1), "level": pick[0], "strong": pick[1],
+            o["stories"].append({"title": show["title"], "url": show.get("url", ""), "source": show.get("source", ""),
+                                 "time": show.get("time"), "n": nsrc, "level": pick[0], "strong": pick[1],
                                  "dart": bool(st.get("dart")), "pts": round(pts * buzz * share * rec, 2)})
     for o in out.values():
         o["score"] = round(o["score"], 2)
@@ -2021,7 +2044,7 @@ def classify_pick(e, news, sc):
     if pct is not None and pct >= float(sc.get("chase_pct", 12)):
         cons.insert(0, f"오늘 이미 {pct:+.1f}% 올라 따라 사면(추격 매수) 되돌림에 물리기 쉬워요.")
     under = bool(ma20 and p and p < ma20)
-    total = int(_clip(ns * 6 + osc * 0.6, -100, 100))
+    total = int(round(60 * math.tanh(ns / 12) + 0.4 * _clip(osc, -100, 100)))
     if ns <= -float(sc.get("news_min", 2.5)) or (osc <= -30 and ns < 0):
         verdict = "risk"
         lead = "피하는 게 나은 이유가 더 많아요."
@@ -2568,8 +2591,8 @@ class Radar:
                               price=e.get("price"), pct=e.get("pct"), st=e.get("st"), news_score=c["score"], rsi=ind.get("rsi"),
                               outlook=(e.get("outlook") or {}).get("label"), title=top.get("title", ""),
                               url=top.get("url", ""), source=top.get("source", ""), n=top.get("n", 1),
-                              stories=[{k: s.get(k) for k in ("title", "url", "source", "n", "level", "dart")} for s in c["stories"][:3]],
-                              spark=(e.get("dv") or [])[-40:]))
+                              stories=[{k: s.get(k) for k in ("title", "url", "source", "n", "level", "dart")} for s in c["stories"][:4]],
+                              spark=(e.get("dv") or [])[-40:], _e=e))
         return {"picks": picks, "stories": disc.get("stories", []), "scan": dict(disc.get("scan", {}))}
 
     def dart_all_on(self):
@@ -2625,10 +2648,32 @@ class Radar:
             if codes:
                 poll_quotes(cache, kind, codes, ts)
         used = cache.setdefault("disc_used", {})
+        imin = float(self.mcfg.get("intraday_minutes", 15)) * 60
         for c in cands:
             kind = "kr_stock" if c["mkt"] == "kr" else "us_stock"
             key = kind + ":" + c["code"]
             used[key] = ts
+            q = cache["q"].get(key) or {}
+            if kind == "us_stock" and q.get("status") == "OPEN":
+                pts = cache["i"].setdefault(key, [])
+                if pts and q["time"] - pts[-1][0] > 4 * 3600:
+                    pts.clear()
+                if not pts or q["time"] > pts[-1][0]:
+                    pts.append([q["time"], q["price"]])
+                del pts[:-800]
+            elif kind == "kr_stock":
+                last = cache["ifetch"].get(key, 0)
+                ses = session_window(kind, ts)
+                need = (q.get("status") == "OPEN" and ts - last >= imin) or (ses and last < ses[1] <= ts) or not last
+                if need and ts - cache["hfail"].get("i:" + key, 0) >= 1800:
+                    try:
+                        pts = fetch_minutes({"kind": kind, "code": c["code"]})
+                        if pts:
+                            cache["i"][key] = [list(p) for p in pts]
+                        cache["ifetch"][key] = ts
+                    except Exception:  # noqa: BLE001 - 다음에 다시
+                        cache["hfail"]["i:" + key] = ts
+                    time.sleep(0.2)
             h = cache["h"].get(key)
             if (h and ts - h.get("at", 0) < 6 * 3600) or ts - cache["hfail"].get(key, 0) < 1800 or key not in cache["q"]:
                 continue
@@ -2647,7 +2692,7 @@ class Radar:
         for key in [k for k, v in used.items() if ts - v > 3 * 86400]:
             del used[key]
             if key not in mine:
-                for part in ("q", "h", "i"):
+                for part in ("q", "h", "i", "ifetch"):
                     cache.get(part, {}).pop(key, None)
 
     # --- 보유 종목 정리 검토
@@ -2685,7 +2730,11 @@ class Radar:
             for mkt in ("kr", "us"):
                 if sc.get(mkt, True):
                     nxt[mkt] = next_brief_at(mkt, ts, float(sc[f"{mkt}_after_open_minutes"]))
-        return {"at": int(ts), "sell": sells, "buy": buy[:show * 2], "watch": watch[:show], "risk": risk[:show],
+        shown = buy[:show * 2] + watch[:show] + risk[:show]
+        ents = [p.get("_e") for p in shown if p.get("_e")]
+        for p in picks:
+            p.pop("_e", None)
+        return {"at": int(ts), "sell": sells, "buy": buy[:show * 2], "watch": watch[:show], "risk": risk[:show], "entries": ents,
                 "stories": found.get("stories", [])[:8], "scan": found.get("scan", {}), "next": nxt,
                 "last": {k: v for k, v in self.state.get("brief", {}).items()},
                 "rules": {k: sc[k] for k in ("take_profit_pct", "trail_pct", "stop_loss_pct",
