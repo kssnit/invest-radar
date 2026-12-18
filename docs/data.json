@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-18T14:54:30+09:00",
+ "saved_at": "2026-12-18T15:34:30+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -24,6 +24,18 @@
   }
  },
  "dart": [
+  {
+   "id": "20261218000274",
+   "corp": "현대무벡스",
+   "stock_code": "319400",
+   "title": "임원ㆍ주요주주특정증권등소유상황보고서",
+   "date": "2026-12-18",
+   "filer": "현대엘리베이터",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261218000274",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-18T15:34:30+09:00"
+  },
   {
    "id": "20261218000083",
    "corp": "대한항공",
@@ -2411,18 +2423,6 @@
    "level": "info",
    "held": false,
    "first_seen": "2026-11-25T15:52:28+09:00"
-  },
-  {
-   "id": "20261124000343",
-   "corp": "현대차",
-   "stock_code": "005380",
-   "title": "자기주식처분결과보고서",
-   "date": "2026-11-24",
-   "filer": "현대자동차",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261124000343",
-   "level": "info",
-   "held": true,
-   "first_seen": "2026-11-24T15:42:22+09:00"
   }
  ],
  "g2b": [
