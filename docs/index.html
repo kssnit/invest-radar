@@ -927,7 +927,10 @@
   var NV_POLL = "https://polling.finance.naver.com/api/realtime", NV_MI = "https://m.stock.naver.com/front-api/marketIndex/productDetail";
   function loadProxy() {
     if (window.__PREVIEW_PROXY__ !== undefined) { PROXY = window.__PREVIEW_PROXY__; if (PROXY) proxyTick(); return; }
-    getJSON("live.json").then(function (j) { PROXY = (j && j.proxy ? String(j.proxy).trim() : ""); if (PROXY) proxyTick(); }, function () { /* 없음 */ });
+    if (PROXY_LOADING) return;
+    PROXY_LOADING = true;
+    getJSON("live.json").then(function (j) { PROXY_LOADING = false; PROXY = (j && j.proxy ? String(j.proxy).trim() : ""); if (PROXY) proxyTick(); },
+      function () { PROXY_LOADING = false; });
   }
   // 미국·중국 어느 한 곳이라도 장중이면 2초마다. 국내 정규장에는 환율 때문에 5초마다. 그 밖에는 천천히
   function worldOpen() { return entries().some(function (e) { return (e.kind === "world_index" || e.kind === "us_stock") && (!isCnCode(e.code || e.symbol) || !cnOk()) && isOpen(e); }); }
@@ -2167,6 +2170,13 @@
   }
   window.addEventListener("popstate", function () { if (!$("sheet").hidden) closeDetail(true); });
 
+  // 실시간 받기는 한 번만 시작해요 (화면이 숨겨진 채 열렸다가 보이게 되는 경우에도 중계 서버 주소를 꼭 읽도록)
+  var FEEDS_STARTED = false, PROXY_LOADING = false;
+  function startFeeds() {
+    if (FEEDS_STARTED) return;
+    FEEDS_STARTED = true;
+    liveTick(); loadProxy(); cnTick();
+  }
   function renderAll() {
     var title = (DATA && DATA.title) || "투자 레이더";
     $("title").textContent = title; document.title = title;
@@ -2175,7 +2185,7 @@
     renderPills(); renderSessions(); renderLiveBadge(); renderStrip(); renderSummary(); renderEvents();
     renderHoldSeg(); renderCards(); renderFeedSegs(); renderFeed(); renderNow(); showTab(ui.tab);
     if (!$("sheet").hidden) { renderChart(); renderWhy(); }
-    if (!liveTimer) { liveTick(); loadProxy(); cnTick(); }
+    startFeeds();
     if (!OPENED_HASH) {   // 주소에 #종목 이 있으면 (새로고침해도) 그 종목 상세를 다시 열어요
       OPENED_HASH = true;
       var hs = decodeURIComponent((location.hash || "").slice(1));
@@ -2271,7 +2281,13 @@
   }
   setInterval(load, REFRESH_MS);
   setInterval(function () { if (DATA) { renderStrip(); renderLiveBadge(); if (ui.tab === "now") renderNow(); } }, 60000);  // 장 상태·남은 시간은 1분마다
-  document.addEventListener("visibilitychange", function () { if (!document.hidden) { load(); liveTick(); cnTick(); if (PROXY) proxyTick(); } });
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) return;
+    load();
+    if (!FEEDS_STARTED) return;   // 처음 불러오기가 끝나면 renderAll 이 시작해요
+    liveTick(); cnTick();
+    if (PROXY) proxyTick(); else loadProxy();
+  });
   load();
   // 홈 화면 앱(PWA): https 에서만 등록
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
