@@ -20,6 +20,7 @@ import argparse
 import base64
 import email.utils
 import hashlib
+import html as htmllib
 import io
 import json
 import math
@@ -40,7 +41,7 @@ try:
 except ImportError:  # 윈도우
     fcntl = None
 
-VERSION = "2.13.0-phone"
+VERSION = "2.14.0-phone"
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -2230,7 +2231,7 @@ CN_IMPACT = [
     (("희토류",), ("통제", "제한", "금지", "중단", "무기화"), -1, "공급망 부담",
      "중국이 희토류 수출을 죄면 배터리·자동차·방산 부품 공급에 부담이에요."),
     (("관세",), ("인하", "유예", "철회", "면제", "완화"), 1, "관세 완화",
-     "관세가 낮아지면 수출 비중이 큰 한국 증시에 좋은 신호예요."),
+     "관세가 낮아지면 수출 비중이 큰 한국 증시에 좋은 신호예요.", ("인하 압박", "유예 종료", "유예 끝")),
     (("무역", "협상", "정상회담", "갈등"), ("합의", "타결", "휴전", "완화", "해빙", "진전"), 1, "미중 긴장 완화",
      "미중 갈등이 누그러지면 수출주와 한국 증시에 좋은 신호예요."),
     (("관세", "무역전쟁", "무역 전쟁"), ("인상", "부과", "폭탄", "보복", "맞불", "확대", "격화"), -1, "관세 부담",
@@ -2242,22 +2243,173 @@ CN_IMPACT = [
     (("단체관광", "한한령", "유커", "무비자"), ("",), 1, "중국 관광 수혜",
      "중국 관광객이 늘면 화장품·면세·카지노·여행주에 좋은 신호예요."),
     (("부양", "금리 인하", "금리인하", "지준율", "지급준비율", "유동성 공급", "특별국채", "소비 진작", "내수 진작", "보조금"), ("",), 1, "중국 경기 부양",
-     "중국이 경기를 띄우면 중국 수요가 큰 화학·철강·화장품·자동차 부품에 좋은 신호예요."),
+     "중국이 경기를 띄우면 중국 수요가 큰 화학·철강·화장품·자동차 부품에 좋은 신호예요.",
+     ("동결", "주저", "보류", "미뤄", "미룬", "연기", "지연", "신중")),
     (("디플레", "경기 둔화", "성장률 둔화", "부동산 위기", "디폴트", "경기 침체", "수출 감소", "소비 부진", "내수 부진", "경기 부진", "경제 부진"), ("",), -1, "중국 경기 부진",
      "중국 경기가 약하면 중국에 많이 파는 한국 기업 실적에 부담이에요."),
 ]
 
 
+def _rule_hit(rule, t):
+    a, b = rule[0], rule[1]
+    unless = rule[5] if len(rule) > 5 else ()
+    return any(x in t for x in a) and any(x in t for x in b) and not any(x in t for x in unless)
+
+
 def china_impact(text):
-    """→ {"dir": -1|0|1, "label", "why"}"""
+    """→ {"dir": -1|0|1, "label", "why"} (제목만 볼 때)"""
     t = str(text or "")
-    for a, b, d, label, why in CN_IMPACT:
-        if any(x in t for x in a) and any(x in t for x in b):
-            return {"dir": d, "label": label, "why": why}
+    for rule in CN_IMPACT:
+        if _rule_hit(rule, t):
+            return {"dir": rule[2], "label": rule[3], "why": rule[4]}
     return {"dir": 0, "label": "방향 뚜렷하지 않음", "why": "한국 증시에 좋을지 나쁠지 제목만으로는 뚜렷하지 않아요."}
 
 
-def china_rank(stories, index, ts, show=8, name_of=None, held_names=()):
+# ---------------------------------------------------------------- 기사 첫머리 읽기 (제목만으로는 부족해서)
+# 네이버 증권 뉴스는 기사마다 본문 첫 문장들(140~200자)을 같이 줘요. 키 없이 받을 수 있어요.
+# 중국 소식과 같은 기사를 찾아 첫머리까지 읽고, '한국·삼성·코스피…'가 나오는 문장에서 좋다/걱정이다 표현을 세요.
+NV_NEWS_MAIN = "https://m.stock.naver.com/front-api/news/category?category=mainnews&page={p}&pageSize=20"
+NV_NEWS_WORLD = "https://api.stock.naver.com/news/worldNews?pageSize=20&page={p}"
+NV_NEWS_STOCK = "https://api.stock.naver.com/news/stock/{code}?pageSize=20&page=1"
+NV_NEWS_WSTOCK = "https://api.stock.naver.com/news/worldStock/{code}?pageSize=20&page=1"
+LEAD_STOCKS = ("005930", "000660")   # 반도체·미중 소식이 가장 많이 붙는 종목
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _nv_time(v):
+    dg = _digits(v)
+    if len(dg) < 12:
+        return None
+    return int(datetime(int(dg[:4]), int(dg[4:6]), int(dg[6:8]), int(dg[8:10]), int(dg[10:12]),
+                        int(dg[12:14] or 0) if len(dg) >= 14 else 0, tzinfo=KST).timestamp())
+
+
+def _clean(t):
+    return " ".join(htmllib.unescape(_TAG_RE.sub(" ", str(t or ""))).split())
+
+
+def parse_naver_news(obj):
+    """네이버 증권 뉴스 응답(주요뉴스·해외증시·종목 뉴스, 묶음 포함) → [{title, body, office, time, url}]"""
+    out = []
+
+    def walk(o, depth=0):
+        if depth > 4 or o is None:
+            return
+        if isinstance(o, dict):
+            if o.get("title") or o.get("tit"):
+                title = _clean(o.get("titleFull") or o.get("title") or o.get("tit"))
+                body = _clean(o.get("body") or o.get("subcontent"))
+                if title:
+                    oid, aid = o.get("officeId"), o.get("articleId")
+                    out.append({"title": title, "body": body, "office": _clean(o.get("officeName") or o.get("ohnm")),
+                                "time": _nv_time(o.get("datetime") or o.get("dt")),
+                                "url": f"https://n.news.naver.com/mnews/article/{oid}/{aid}" if oid and aid else ""})
+                return
+            for k in ("result", "items", "list", "newsList"):
+                if k in o:
+                    walk(o[k], depth + 1)
+        elif isinstance(o, list):
+            for x in o:
+                walk(x, depth + 1)
+    walk(obj)
+    return out
+
+
+_KR_SUBJ = ("한국", "국내", "韓", "삼성", "SK하이닉스", "하이닉스", "삼전닉스", "코스피", "코스닥", "우리 기업", "국내 기업",
+            "반도체 수출", "K-", "현대차", "LG")
+_POS_CUE = ("긍정적", "호재", "수혜", "반사이익", "기회", "개선", "회복", "탄력", "훈풍", "숨통", "기대감", "반등", "최악은 지나", "저점",
+            "눈여겨볼", "유리")
+_NEG_CUE = ("부정적", "악재", "타격", "불똥", "우려", "부담", "불확실", "차질", "제동", "위축", "둔화", "리스크", "경고", "직격탄",
+            "먹구름", "비상", "긴장", "불리")
+# '우려 해소', '부담 완화', '타격은 제한적' 처럼 걱정 표현이 풀렸다는 말은 좋은 쪽으로 (또는 빼요)
+_CUE_FLIP = re.compile(r"(우려|부담|불확실성?|리스크|긴장|악재)[가-힣\s]{0,10}?(해소|완화|덜|줄어|걷히|진정|지나|끝)")
+_CUE_MUTE = re.compile(r"(영향|타격|충격|부담)[가-힣\s]{0,4}?(제한적|크지 않|미미|적을)"
+                       r"|((우려|둔화|부담|약세|악재|리스크|긴장|불확실성?)\s*){1,3}(에도|속에도|불구)")
+# '회복이 늦어질', '개선은 어려울' 처럼 좋은 말이 막혔다는 말은 걱정 쪽으로
+_CUE_BLOCK = re.compile(r"(회복|개선|반등|수혜|기대감?)[가-힣\s]{0,6}?(늦어|지연|더딜|어려|불투명|제한|꺾)")
+_SENT = re.compile(r"(?<=[.!?…])\s+|(?<=다\.)|\n")
+
+
+def kr_cues(texts, heads=()):
+    """한국 관련 문장의 좋다/걱정이다 표현 → (좋은 쪽 낱말들, 걱정 낱말들, 점수).
+    본문 문장은 한국·삼성·코스피… 가 나올 때만 1점씩, 제목은 그런 말이 없어도 0.5점씩 세요."""
+    pos, neg, score = [], [], 0.0
+    for t, is_head in [(x, True) for x in heads] + [(x, False) for x in texts]:
+        for sent in _SENT.split(str(t or "")):
+            kr = any(k in sent for k in _KR_SUBJ)
+            if not kr and not is_head:
+                continue
+            w = 1.0 if kr else 0.5
+            for m_ in _CUE_FLIP.finditer(sent):
+                pos.append(m_.group(1) + " " + m_.group(2))
+                score += w
+            for m_ in _CUE_BLOCK.finditer(sent):
+                neg.append(m_.group(1) + " " + m_.group(2))
+                score -= w
+            sent = _CUE_BLOCK.sub(" ", _CUE_MUTE.sub(" ", _CUE_FLIP.sub(" ", sent)))
+            p_ = [c for c in _POS_CUE if c in sent]
+            n_ = [c for c in _NEG_CUE if c in sent]
+            pos += p_
+            neg += n_
+            score += w * (len(p_) - len(n_))
+    return pos, neg, score
+
+
+def china_read(titles, leads):
+    """중국 소식 해석 v2: 제목들 + 기사 첫머리(leads). 주제 규칙(CN_IMPACT)과 기사가 한국에 대해 쓴 표현을 함께 봐요.
+    → {"dir", "label", "why", "conf"(높음/보통/낮음/엇갈림), "read"(읽은 첫머리 수), "cues", "src", "v": 2}"""
+    tt = " ".join(titles)
+    lt = " ".join(x["title"] + " " + x["body"] for x in leads)
+    themes = []
+    for rule in CN_IMPACT:
+        w = 1.0 if _rule_hit(rule, tt) else 0.6 if lt and _rule_hit(rule, lt) else 0
+        if w:
+            themes.append((rule[2] * w, rule[3], rule[4]))
+    themes.sort(key=lambda x: -abs(x[0]))
+    th = themes[0] if themes else None
+    mixed_theme = bool(th and any(x[0] * th[0] < 0 and abs(x[0]) >= 0.6 for x in themes[1:]))
+    pos, neg, krs = kr_cues([x["title"] + ". " + x["body"] for x in leads], heads=list(titles[:4]))
+    kr = _clip(krs, -3, 3)
+    final = (th[0] if th else 0) + 0.5 * kr
+    mixed = mixed_theme or (th and kr and th[0] * kr < 0 and abs(kr) >= 1) or (not th and pos and neg and abs(kr) < 2)
+    d = (1 if final > 0 else -1) if abs(final) >= 0.5 else 0
+    conf = "엇갈림" if mixed else "높음" if abs(final) >= 1.5 else "보통" if abs(final) >= 0.8 else "낮음"
+    if th:
+        label, why = th[1], th[2]
+    elif d:
+        label = "기사: 한국에 " + ("긍정" if d > 0 else "부담")
+        why = "기사가 한국 쪽에 대해 " + ("좋게 보는" if d > 0 else "걱정하는") + " 표현을 써요."
+    else:
+        label, why = "방향 뚜렷하지 않음", "한국 증시에 좋을지 나쁠지 뚜렷하지 않아요."
+    if mixed and d:
+        label += " · 시각 엇갈림"
+    ev = []
+    if leads:
+        ev.append(f"기사 첫머리 {len(leads)}건까지 읽었어요")
+    if pos or neg:
+        ev.append("한국 관련 문장에 " + " · ".join(
+            ([f"좋게 보는 말 {', '.join(dict.fromkeys(pos))}"] if pos else []) +
+            ([f"걱정하는 말 {', '.join(dict.fromkeys(neg).keys())}"] if neg else [])))
+    if mixed:
+        ev.append("좋게 보는 시각과 걱정하는 시각이 함께 있어요")
+    return {"dir": d, "label": label, "why": why + (" (" + " · ".join(ev) + ")" if ev else ""), "conf": conf,
+            "read": len(leads), "cues": {"pos": list(dict.fromkeys(pos))[:4], "neg": list(dict.fromkeys(neg))[:4]},
+            "src": [{"office": x["office"], "url": x["url"]} for x in leads[:3]], "v": 2}
+
+
+def match_leads(titles, lead_feats, idf, limit=3):
+    """소식 제목들과 같은 기사(첫머리 묶음)를 찾아요"""
+    fs = [news_feat(t) for t in titles[:8]]
+    out = []
+    for lf, it in lead_feats:
+        if any(news_same_f(f, lf, idf) for f in fs):
+            out.append(it)
+            if len(out) >= limit:
+                break
+    return out
+
+
+def china_rank(stories, index, ts, show=8, name_of=None, held_names=(), leads=()):
     """묶인 소식 중 중국 관련만 골라 중요도 순으로. 같은 사건을 다르게 쓴 묶음은 한 번 더 합치고,
     중요도 = 보도 매체 수 + 주제(정책·미중·시장·지표·한국 영향) + 나온 종목 수, 오래될수록 깎아요.
     한 곳만 보도했고 주제도 약하면 빼요."""
@@ -2287,6 +2439,9 @@ def china_rank(stories, index, ts, show=8, name_of=None, held_names=()):
         else:
             groups.append(c)
     out = []
+    lead_list = sorted(leads or [], key=lambda x: -(x.get("time") or 0))
+    idf_all = news_idf([it.get("title", "") for g in groups for it in g["items"][:8]] + [x["title"] for x in lead_list]) if lead_list else None
+    lead_feats = [(news_feat(x["title"]), x) for x in lead_list]
     for g in groups:
         h = g["h"]
         text = " ".join(it.get("title", "") for it in [h] + g["items"][:8])
@@ -2297,17 +2452,20 @@ def china_rank(stories, index, ts, show=8, name_of=None, held_names=()):
                 topical += w
         if g["n"] < 2 and topical < 5:
             continue
-        found = []
+        found, codes = [], []
         for it in g["items"][:8]:
             for _, _, nm, code, mkt in index.find(it.get("title", "")):
                 nm = name_of(code, mkt, nm) if name_of else nm
                 if nm not in found:
                     found.append(nm)
+                    codes.append([code, mkt])
+        titles = [h.get("title", "")] + [it.get("title", "") for it in g["items"][:8] if it.get("title") != h.get("title")]
+        lds = match_leads(titles, lead_feats, idf_all) if lead_feats else []
         age = (ts - g["last"]) / 3600
         imp = 2 * min(g["n"], 8) + topical + min(3, len(found)) + (1 if h.get("level") in ("good", "danger") else 0)
         out.append({"title": h.get("title", ""), "url": h.get("url", ""), "source": h.get("source", ""), "time": g["last"],
                     "n": g["n"], "more": g["more"], "level": h.get("level", "info"), "tags": tags, "names": found[:4],
-                    "impact": china_impact(" ".join(it.get("title", "") for it in [h] + g["items"][:3])),
+                    "impact": china_read(titles, lds), "codes": codes[:4],
                     "held": [nm for nm in found if nm in held_names], "imp": round(imp / (1 + age / 10), 1)})
     out.sort(key=lambda x: -x["imp"])
     return out[:show]
@@ -2575,7 +2733,7 @@ def market_brief(idx_entries, now_obj, ts, held_names=(), prev=None):
     # 같은 주제(예: 반도체 통제 기사 여러 건)는 한 번만 세요. 대표는 가장 많이 보도된 기사
     cn_news, seen_lb = [], {}
     for x in sorted(china, key=lambda x: -x.get("n", 1)):   # 많이 보도된 것부터
-        im = x.get("impact") or china_impact(x.get("title"))
+        im = x.get("impact") or china_read([x.get("title", "")], [])
         if not im["dir"]:
             continue
         if im["label"] in seen_lb:
@@ -2583,12 +2741,14 @@ def market_brief(idx_entries, now_obj, ts, held_names=(), prev=None):
             continue
         if len(cn_news) < 3:
             seen_lb[im["label"]] = 1
-            cn_news.append((x, im, im["dir"] * (1.0 if x.get("n", 1) >= 5 else 0.6)))
+            cw = {"높음": 1.0, "보통": 0.8, "낮음": 0.5, "엇갈림": 0.4}.get(im.get("conf"), 0.7)
+            cn_news.append((x, im, im["dir"] * (1.0 if x.get("n", 1) >= 5 else 0.6) * cw))
     tot = sum(abs(v) for _, _, v in cn_news)
     for x, im, v in cn_news:
         more = seen_lb.get(im["label"], 1) - 1
         add(v * min(1.0, 2.0 / tot), "중국 뉴스 · " + im["label"],
-            f"{_trim(x['title'], 46)} ({x.get('n', 1)}곳" + (f" · 같은 주제 {more}건 더" if more else "") + f"). {im['why']}")
+            f"{_trim(x['title'], 46)} ({x.get('n', 1)}곳" + (f" · 같은 주제 {more}건 더" if more else "")
+            + (f" · 확신 {im['conf']}" if im.get("conf") else "") + f"). {im['why']}")
     score = sum(f["p"] for f in F)
     F.sort(key=lambda f: -abs(f["p"]))
     notes = []
@@ -3085,7 +3245,7 @@ class Radar:
             disc["stories"] = top
             held_names = {t.get("name") for t in targets if t.get("held")}
             disc["china"] = china_rank(stories, idx, ts, show=int(self.ccfg.get("show", 8)), name_of=self.disc_name,
-                                       held_names=held_names) if self.china_on() else []
+                                       held_names=held_names, leads=list((disc.get("leads") or {}).values())) if self.china_on() else []
             scan.update(articles=len(keep), stories=len(stories), found=len(scores),
                         kr_names=len(((self.kr_names or {}).get("names") or {})),
                         dart=len(dstories), dart_at=disc.get("dart_at"))
@@ -3118,10 +3278,45 @@ class Radar:
         china = {"stories": disc.get("china", []), "scan": dict(disc.get("cn_scan", {}))} if self.china_on() else None
         return {"picks": picks, "stories": disc.get("stories", []), "scan": dict(disc.get("scan", {})), "china": china}
 
+    def leads_tick(self, ts, disc):
+        """기사 첫머리 모으기 (중국 뉴스와 같은 주기): 네이버 증권 주요뉴스·해외증시 2쪽씩, 삼성전자·SK하이닉스 뉴스,
+        지난번 중국 소식에 나온 종목 뉴스(3개까지). 36시간치, 최대 500건"""
+        pool = disc.setdefault("leads", {})
+        urls = [NV_NEWS_MAIN.format(p=p) for p in (1, 2)] + [NV_NEWS_WORLD.format(p=p) for p in (1, 2)]
+        urls += [NV_NEWS_STOCK.format(code=c) for c in LEAD_STOCKS]
+        extra = []
+        for st in disc.get("china") or []:
+            for code, mkt in st.get("codes") or []:
+                u = NV_NEWS_STOCK.format(code=code) if mkt == "kr" else NV_NEWS_WSTOCK.format(code=urllib.parse.quote(code, safe=""))
+                if u not in urls and u not in extra:
+                    extra.append(u)
+        got, fails = 0, 0
+        for u in urls + extra[:3]:
+            try:
+                items = parse_naver_news(json.loads(naver_get(u, referer="https://m.stock.naver.com/")))
+            except Exception:  # noqa: BLE001 - 한두 곳 실패는 괜찮아요
+                fails += 1
+                continue
+            for it in items:
+                k = hashlib.sha1(it["title"].encode()).hexdigest()[:12]
+                if k not in pool:
+                    it["seen"] = int(ts)
+                    pool[k] = it
+                    got += 1
+            time.sleep(0.2)
+        keep = [x for x in pool.values() if ts - (x.get("time") or x.get("seen") or ts) <= 36 * 3600]
+        keep.sort(key=lambda x: x.get("time") or x.get("seen") or 0, reverse=True)
+        disc["leads"] = {hashlib.sha1(x["title"].encode()).hexdigest()[:12]: x for x in keep[:500]}
+        disc.setdefault("cn_scan", {}).update(leads=len(disc["leads"]), leads_new=got, leads_fail=fails)
+
     def china_tick(self, ts, cache, disc, m, busy):
         """중국 관련 검색어를 돌아가며 받아 cnpool 에 모아요 (36시간치, 최대 600건)"""
         c = self.ccfg
         self.next["cn"] = ts + float(c["every_minutes"] if busy else c["night_minutes"]) * 60
+        try:
+            self.leads_tick(ts, disc)
+        except Exception as e:  # noqa: BLE001 - 첫머리 없이도 제목으로 읽어요
+            log(f"기사 첫머리 못 받음 (제목만 읽어요): {_trim(str(e), 100)}")
         cs = disc.setdefault("cn_scan", {})
         if gnews_blocked(cache, ts):
             cs["errs"] = [f"구글 뉴스 요청 제한으로 {datetime.fromtimestamp(cache['gnews']['until'], KST):%H:%M}까지 쉬는 중"]

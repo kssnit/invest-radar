@@ -239,6 +239,11 @@
   .olrec { margin-top: 8px; font-size: 12.5px; color: var(--ink-3); }
   .tag.news { background: rgba(110, 168, 255, .14); color: var(--accent-2); }
   .tag.cn { background: rgba(222, 41, 16, .16); color: #ff8f80; }
+  .improw { display: block; margin-top: 4px; }
+  .imp { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 1px 7px; border-radius: 6px; margin-right: 6px; background: var(--panel-2); color: var(--ink-2); }
+  .imp.pos { background: rgba(255, 91, 104, .12); color: #ff9aa2; } .imp.neg { background: rgba(61, 149, 255, .14); color: #8dbdff; }
+  .imp.mix { background: rgba(242, 169, 59, .14); color: var(--warn); }
+  .imp-src { font-size: 11px; color: var(--ink-3); }
   .ctag { display: inline-block; font-size: 11px; font-weight: 650; padding: 1px 6px; border-radius: 5px; margin-right: 5px; vertical-align: 1px;
     background: var(--panel-2); color: var(--ink-2); white-space: nowrap; }
   .ctag.pol { background: rgba(255, 196, 0, .14); color: #ffd25e; } .ctag.geo { background: rgba(255, 91, 104, .14); color: #ff9aa2; }
@@ -1794,7 +1799,7 @@
         head = '<span class="tag cn">중국</span>' + (lvc ? '<span class="tag ' + lvc[0] + '">' + lvc[1] + "</span>" : "") +
           (it.tags || []).map(function (t) { return '<span class="ctag ' + (CN_TAG_CLS[t] || "") + '">' + esc(t) + "</span>"; }).join("") +
           ((it.names || []).length ? '<span class="corp">' + esc(it.names.join(" · ")) + "</span>" : "");
-        meta = esc(it.source || "") + (it.time ? " · " + esc(ago(it.time * 1000)) + " 기사" : "") +
+        meta = impactChip(it) + "<br>" + esc(it.source || "") + (it.time ? " · " + esc(ago(it.time * 1000)) + " 기사" : "") +
           (it.n > 1 ? ' · <span class="dup">같은 소식 ' + it.n + "곳 보도</span>" : "") + (it.more ? " · 비슷한 소식 " + it.more + "건 더 묶음" : "");
       } else if (it._type === "news") {
         var lvn = { danger: ["warn", "주의"], good: ["good", "호재"] }[it.level];
@@ -1965,7 +1970,7 @@
     [["수출 통제", "수출통제", "통제 강화", "블랙리스트", "엔티티", "제재", "MATCH"], ["반도체", "칩", "AI", "장비", "HBM", "엔비디아"], -1, "반도체 부담(단기)",
       "미국이 중국 반도체를 더 죄면 삼성전자·SK하이닉스의 중국 공장 장비 반입과 중국 매출이 불확실해져 단기 부담이에요. 중국 경쟁사를 묶어 둔다는 점에서 길게는 한국에 반사이익이라는 시각도 있어요."],
     [["희토류"], ["통제", "제한", "금지", "중단", "무기화"], -1, "공급망 부담", "중국이 희토류 수출을 죄면 배터리·자동차·방산 부품 공급에 부담이에요."],
-    [["관세"], ["인하", "유예", "철회", "면제", "완화"], 1, "관세 완화", "관세가 낮아지면 수출 비중이 큰 한국 증시에 좋은 신호예요."],
+    [["관세"], ["인하", "유예", "철회", "면제", "완화"], 1, "관세 완화", "관세가 낮아지면 수출 비중이 큰 한국 증시에 좋은 신호예요.", ["인하 압박", "유예 종료", "유예 끝"]],
     [["무역", "협상", "정상회담", "갈등"], ["합의", "타결", "휴전", "완화", "해빙", "진전"], 1, "미중 긴장 완화", "미중 갈등이 누그러지면 수출주와 한국 증시에 좋은 신호예요."],
     [["관세", "무역전쟁", "무역 전쟁"], ["인상", "부과", "폭탄", "보복", "맞불", "확대", "격화"], -1, "관세 부담", "관세가 오르면 수출 비중이 큰 한국 증시에 부담이에요."],
     [["대만", "남중국해"], ["군사", "훈련", "긴장", "포위", "무력"], -1, "지정학 불안", "대만 해협 긴장은 반도체 공급망과 투자 심리에 부담이에요."],
@@ -1973,14 +1978,22 @@
       "중국이 금리를 묶어 두거나 부양을 미루면 중국 수요 회복이 늦어져 중국 관련 국내주(화학·철강·화장품)에 부담이에요."],
     [["단체관광", "한한령", "유커", "무비자"], [""], 1, "중국 관광 수혜", "중국 관광객이 늘면 화장품·면세·카지노·여행주에 좋은 신호예요."],
     [["부양", "금리 인하", "금리인하", "지준율", "지급준비율", "유동성 공급", "특별국채", "소비 진작", "내수 진작", "보조금"], [""], 1, "중국 경기 부양",
-      "중국이 경기를 띄우면 중국 수요가 큰 화학·철강·화장품·자동차 부품에 좋은 신호예요."],
+      "중국이 경기를 띄우면 중국 수요가 큰 화학·철강·화장품·자동차 부품에 좋은 신호예요.", ["동결", "주저", "보류", "미뤄", "미룬", "연기", "지연", "신중"]],
     [["디플레", "경기 둔화", "성장률 둔화", "부동산 위기", "디폴트", "경기 침체", "수출 감소", "소비 부진", "내수 부진", "경기 부진", "경제 부진"], [""], -1, "중국 경기 부진", "중국 경기가 약하면 중국에 많이 파는 한국 기업 실적에 부담이에요."]
   ];
+  // 봇이 기사 첫머리까지 읽은 해석(v2)이 있으면 그걸, 없으면 화면이 제목으로 읽어요
+  function cnRead(x) { return x.impact && x.impact.v >= 2 ? x.impact : cnImpact(x.title); }
+  function impactChip(x) {
+    var im = cnRead(x), cls = im.conf === "엇갈림" ? "mix" : im.dir > 0 ? "pos" : im.dir < 0 ? "neg" : "flat";
+    return '<span class="imp ' + cls + '" title="' + esc(im.why) + '">' + (im.dir > 0 ? "한국에 ＋ " : im.dir < 0 ? "한국에 － " : "") + esc(im.label) +
+      (im.dir ? " · 확신 " + esc(im.conf || "보통") : "") + "</span>" + '<span class="imp-src">' + (im.read ? "본문 첫머리 " + im.read + "건 읽음" : "제목만 읽음") + "</span>";
+  }
   function cnImpact(t) {
     t = String(t || "");
     for (var i = 0; i < CN_IMPACT.length; i++) {
       var r = CN_IMPACT[i];
-      if (r[0].some(function (x) { return t.indexOf(x) >= 0; }) && r[1].some(function (x) { return t.indexOf(x) >= 0; })) return { dir: r[2], label: r[3], why: r[4] };
+      if (r[0].some(function (x) { return t.indexOf(x) >= 0; }) && r[1].some(function (x) { return t.indexOf(x) >= 0; }) &&
+          !(r[5] || []).some(function (x) { return t.indexOf(x) >= 0; })) return { dir: r[2], label: r[3], why: r[4], conf: "보통", read: 0 };
     }
     return { dir: 0, label: "방향 뚜렷하지 않음", why: "한국 증시에 좋을지 나쁠지 제목만으로는 뚜렷하지 않아요." };
   }
@@ -2039,16 +2052,16 @@
     var CH = (N.china && N.china.stories) || [], cnn = [], seenLb = {};
     CH.slice().sort(function (a, b) { return (b.n || 1) - (a.n || 1); })   // 많이 보도된 것부터
       .forEach(function (x) {
-        var im = cnImpact(x.title);   // 화면의 규칙이 가장 최신이라 제목으로 먼저 읽고, 방향이 없을 때만 봇이 묶음 전체로 읽은 값을 써요
-        if (!im.dir && x.impact && x.impact.dir) im = x.impact;
+        var im = cnRead(x);
         if (!im.dir) return;
         if (seenLb[im.label]) { seenLb[im.label]++; return; }
-        if (cnn.length < 3) { seenLb[im.label] = 1; cnn.push([x, im, im.dir * ((x.n || 1) >= 5 ? 1 : 0.6)]); }
+        if (cnn.length < 3) { seenLb[im.label] = 1; cnn.push([x, im, im.dir * ((x.n || 1) >= 5 ? 1 : 0.6) * ({ "높음": 1, "보통": 0.8, "낮음": 0.5, "엇갈림": 0.4 }[im.conf] || 0.7)]); }
       });
     var tot = cnn.reduce(function (a, c) { return a + Math.abs(c[2]); }, 0);
     cnn.forEach(function (c) {
       var more = (seenLb[c[1].label] || 1) - 1;
-      add(c[2] * Math.min(1, 2 / tot), "중국 뉴스 · " + c[1].label, c[0].title + " (" + (c[0].n || 1) + "곳" + (more ? " · 같은 주제 " + more + "건 더" : "") + "). " + c[1].why, { url: c[0].url });
+      add(c[2] * Math.min(1, 2 / tot), "중국 뉴스 · " + c[1].label, c[0].title + " (" + (c[0].n || 1) + "곳" + (more ? " · 같은 주제 " + more + "건 더" : "") +
+        (c[1].conf ? " · 확신 " + c[1].conf : "") + (c[1].read ? "" : " · 제목만 읽음") + "). " + c[1].why, { url: c[0].url });
     });
     var score = F.reduce(function (a, f) { return a + f.p; }, 0);
     F.sort(function (a, b) { return Math.abs(b.p) - Math.abs(a.p); });
@@ -2133,7 +2146,7 @@
     var names = (s.names || []).map(function (n) { var h = held.indexOf(n) >= 0; return '<span class="nm' + (h ? " held" : "") + '">' + esc(n) + (h ? "(보유)" : "") + "</span>"; }).join(" · ");
     var tags = (s.tags || []).map(function (t) { return '<span class="ctag ' + (CN_TAG_CLS[t] || "") + '">' + esc(t) + "</span>"; }).join("");
     return '<li><a' + (link ? ' href="' + esc(link) + '" target="_blank" rel="noopener"' : "") + '><span class="nsrc ' + esc(s.level || "") + '">' + (s.n || 1) + "곳</span>" +
-      '<span class="st">' + (tags ? '<span class="ctags">' + tags + "</span>" : "") + esc(s.title) + '</span><span class="sm">' + (names ? names + " · " : "") + esc(s.source || "") +
+      '<span class="st">' + (tags ? '<span class="ctags">' + tags + "</span>" : "") + esc(s.title) + '<span class="improw">' + impactChip(s) + "</span>" + '</span><span class="sm">' + (names ? names + " · " : "") + esc(s.source || "") +
       (s.time ? " · " + esc(ago(s.time * 1000)) : "") + (s.more ? " · 비슷한 소식 " + s.more + "건 더 묶음" : "") + "</span></a></li>";
   }
   function chinaMood() {
