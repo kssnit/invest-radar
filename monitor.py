@@ -40,7 +40,7 @@ try:
 except ImportError:  # 윈도우
     fcntl = None
 
-VERSION = "2.12.0-phone"
+VERSION = "2.13.0-phone"
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -2221,6 +2221,40 @@ def is_china_news(title):
     return bool(_CN_HINT.search(t) or _CN_NAMES.search(t))
 
 
+# 중국 뉴스가 한국 증시에 좋은지 나쁜지 (규칙, 위에서부터 처음 맞는 것). 대시보드(docs/index.html 의 CN_IMPACT)도 같은 표를 써요
+CN_IMPACT = [
+    (("수출 통제", "수출통제", "통제 강화", "블랙리스트", "엔티티", "제재", "MATCH"), ("반도체", "칩", "AI", "장비", "HBM", "엔비디아"),
+     -1, "반도체 부담(단기)",
+     "미국이 중국 반도체를 더 죄면 삼성전자·SK하이닉스의 중국 공장 장비 반입과 중국 매출이 불확실해져 단기 부담이에요. "
+     "중국 경쟁사를 묶어 둔다는 점에서 길게는 한국에 반사이익이라는 시각도 있어요."),
+    (("희토류",), ("통제", "제한", "금지", "중단", "무기화"), -1, "공급망 부담",
+     "중국이 희토류 수출을 죄면 배터리·자동차·방산 부품 공급에 부담이에요."),
+    (("관세",), ("인하", "유예", "철회", "면제", "완화"), 1, "관세 완화",
+     "관세가 낮아지면 수출 비중이 큰 한국 증시에 좋은 신호예요."),
+    (("무역", "협상", "정상회담", "갈등"), ("합의", "타결", "휴전", "완화", "해빙", "진전"), 1, "미중 긴장 완화",
+     "미중 갈등이 누그러지면 수출주와 한국 증시에 좋은 신호예요."),
+    (("관세", "무역전쟁", "무역 전쟁"), ("인상", "부과", "폭탄", "보복", "맞불", "확대", "격화"), -1, "관세 부담",
+     "관세가 오르면 수출 비중이 큰 한국 증시에 부담이에요."),
+    (("대만", "남중국해"), ("군사", "훈련", "긴장", "포위", "무력"), -1, "지정학 불안",
+     "대만 해협 긴장은 반도체 공급망과 투자 심리에 부담이에요."),
+    (("단체관광", "한한령", "유커", "무비자"), ("",), 1, "중국 관광 수혜",
+     "중국 관광객이 늘면 화장품·면세·카지노·여행주에 좋은 신호예요."),
+    (("부양", "금리 인하", "금리인하", "지준율", "지급준비율", "유동성 공급", "특별국채", "소비 진작", "내수 진작", "보조금"), ("",), 1, "중국 경기 부양",
+     "중국이 경기를 띄우면 중국 수요가 큰 화학·철강·화장품·자동차 부품에 좋은 신호예요."),
+    (("디플레", "경기 둔화", "성장률 둔화", "부동산 위기", "디폴트", "경기 침체", "수출 감소", "소비 부진", "경기 부진", "경제 부진"), ("",), -1, "중국 경기 부진",
+     "중국 경기가 약하면 중국에 많이 파는 한국 기업 실적에 부담이에요."),
+]
+
+
+def china_impact(text):
+    """→ {"dir": -1|0|1, "label", "why"}"""
+    t = str(text or "")
+    for a, b, d, label, why in CN_IMPACT:
+        if any(x in t for x in a) and any(x in t for x in b):
+            return {"dir": d, "label": label, "why": why}
+    return {"dir": 0, "label": "방향 뚜렷하지 않음", "why": "한국 증시에 좋을지 나쁠지 제목만으로는 뚜렷하지 않아요."}
+
+
 def china_rank(stories, index, ts, show=8, name_of=None, held_names=()):
     """묶인 소식 중 중국 관련만 골라 중요도 순으로. 같은 사건을 다르게 쓴 묶음은 한 번 더 합치고,
     중요도 = 보도 매체 수 + 주제(정책·미중·시장·지표·한국 영향) + 나온 종목 수, 오래될수록 깎아요.
@@ -2271,6 +2305,7 @@ def china_rank(stories, index, ts, show=8, name_of=None, held_names=()):
         imp = 2 * min(g["n"], 8) + topical + min(3, len(found)) + (1 if h.get("level") in ("good", "danger") else 0)
         out.append({"title": h.get("title", ""), "url": h.get("url", ""), "source": h.get("source", ""), "time": g["last"],
                     "n": g["n"], "more": g["more"], "level": h.get("level", "info"), "tags": tags, "names": found[:4],
+                    "impact": china_impact(" ".join(it.get("title", "") for it in [h] + g["items"][:3])),
                     "held": [nm for nm in found if nm in held_names], "imp": round(imp / (1 + age / 10), 1)})
     out.sort(key=lambda x: -x["imp"])
     return out[:show]
@@ -2494,37 +2529,63 @@ def market_brief(idx_entries, now_obj, ts, held_names=(), prev=None):
         mlines["fx"] = (f"💱 달러/원 {fx['price']:,.1f} ({_fmt_pct(fx.get('pct'))})"
                         + (f" · 위안/원 {cny['price']:,.2f}" if cny.get("price") is not None else ""))
         lines.append(mlines["fx"])
-    notes = []
-    held_semi = [n for n in held_names if any(h in n for h in SEMI_HINT)]
-    kr_ahead = ph["kr"][0] != "closed" or (ph["kr"][0] == "closed" and ph["us"][0] != "open")
-    if us is not None and abs(us) >= 0.7 and ph["us"][0] != "open" and kr_ahead:
-        notes.append(f"미국 증시가 {'크게 올라' if us > 0 else '크게 내려'} 끝났어요 (S&P·나스닥 평균 {us:+.1f}%). "
-                     f"국내 장에 {'힘이 될' if us > 0 else '부담이 될'} 수 있어요.")
-    if sox is not None and abs(sox) >= 1.5:
-        notes.append(f"미국 반도체 {'강세' if sox > 0 else '약세'}(필라델피아 반도체 {sox:+.1f}%) → 국내·미국 반도체주에 "
-                     f"{'힘이 될 수 있어요' if sox > 0 else '부담이 될 수 있어요'}" + (f" (보유 중: {', '.join(sorted(held_semi)[:3])})" if held_semi else "") + ".")
-    if cn is not None and abs(cn) >= 1.0:
-        notes.append(f"중국 증시 {'강세' if cn > 0 else '약세'}(상해·항셍 평균 {cn:+.1f}%) → 중국 소비·소재 관련 국내주"
-                     f"(화장품·면세·철강·화학)에 {'좋은' if cn > 0 else '부담스러운'} 신호예요.")
-    china = (now_obj.get("china") or {}).get("stories") or []
-    kor = next((x for x in china if "한국 영향" in (x.get("tags") or [])), None) or next(iter(china), None)
-    if kor and kor.get("n", 1) >= 2:
-        notes.append(f"중국 뉴스: {_trim(kor['title'], 50)} ({kor.get('n', 1)}곳" + (f" · {'·'.join(kor['tags'][:2])}" if kor.get("tags") else "") + ")")
+    # 분위기 = 이유(요인)들의 점수 합. 열린 시장은 무겁게, 지난 마감 값은 가볍게 봐요 (이미 가격에 반영됐을 수 있어서)
+    held_semi = sorted(n for n in held_names if any(h in n for h in SEMI_HINT))
+    F = []
+
+    def add(p, t, why):
+        p = round(p, 1)
+        if abs(p) >= 0.1:
+            F.append({"p": p, "t": t, "why": why})
+    us_w = session_window("world_index", ts, ".INX")
+    us_fresh = ph["us"][0] == "open" or (us_w and 0 <= ts - us_w[1] < 12 * 3600)
+    if kr is not None:
+        w = 1.0 if ph["kr"][0] == "open" else 0.5
+        add(_clip(kr * w, -3, 3), "국내 증시" + ("" if w == 1 else " (지난 마감)"),
+            f"코스피·코스닥 평균 {kr:+.1f}%" + ("" if w == 1 else ". 이미 지난 장 가격이라 가볍게 봐요") + ".")
+    if us is not None:
+        w = 1.0 if us_fresh else 0.5
+        add(_clip(us * w, -3, 3), "미국 증시" + (" (장중)" if ph["us"][0] == "open" else " (밤사이 마감)" if w == 1 else " (지난 마감)"),
+            f"S&P 500·나스닥 평균 {us:+.1f}%" + (". 다음 국내 장 출발에 영향을 줘요" if ph["us"][0] != "open" and w == 1 else "") + ".")
+    if sox is not None:
+        w = 1.0 if us_fresh else 0.5
+        add(_clip(sox * 0.4 * w, -1.5, 1.5), "미국 반도체",
+            f"필라델피아 반도체 {sox:+.1f}%. 코스피는 반도체 비중이 커서 이 흐름을 따라가곤 해요"
+            + (f" (보유 중: {', '.join(held_semi[:3])})" if held_semi else "") + ".")
+    if cn is not None:
+        w = 0.5 if ph["cn"][0] == "open" else 0.3
+        add(_clip(cn * w, -1.5, 1.5), "중국 증시" + ("" if ph["cn"][0] == "open" else " (지난 마감)"),
+            f"상해·항셍 평균 {cn:+.1f}%. 화장품·면세·철강·화학처럼 중국 관련 국내주에 영향을 줘요.")
     fxp = fx.get("pct")
-    if fxp is not None and abs(fxp) >= 0.5:
-        notes.append("달러/원 상승(원화 약세) → 외국인 매도가 늘 수 있어요. 수출주에는 유리해요." if fxp > 0 else
-                     "달러/원 하락(원화 강세) → 외국인 매수에 우호적이에요. 수입·내수주에 유리해요.")
+    if fxp is not None:
+        add(_clip(-fxp, -1.5, 1.5), "원화 강세" if fxp < 0 else "원화 약세",
+            f"달러/원 {fxp:+.1f}%. " + ("외국인이 국내 주식을 사기 좋아져요 (수출주에는 조금 불리)." if fxp < 0 else
+                                       "외국인 매도가 늘 수 있어요 (수출주에는 유리)."))
     vp, vpct = vix.get("price"), vix.get("pct")
-    if vp is not None and (vp >= 25 or (vpct or 0) >= 10):
-        notes.append(f"VIX {vp:.1f}" + (f" ({vpct:+.0f}%)" if vpct is not None else "") + " → 시장 불안이 커요. 한 번에 크게 사고팔지 않는 게 좋아요.")
+    if vp is not None:
+        pv = (-1.5 if vp >= 25 else -0.5 if vp >= 20 else 0) + (-1 if (vpct or 0) >= 10 else 0.5 if (vpct or 0) <= -10 else 0)
+        add(pv, "변동성(VIX)", f"VIX {vp:.1f}" + (f" ({vpct:+.0f}%)" if vpct is not None else "") +
+            (". 시장 불안이 커요" if pv < 0 else ". 불안이 줄고 있어요") + ".")
     if bond is not None and abs(bond) >= 1.5:
-        notes.append(f"미국 10년 금리 {'상승' if bond > 0 else '하락'}({bond:+.1f}%) → 성장주(기술주)에 {'부담' if bond > 0 else '힘'}이 될 수 있어요.")
+        add(-0.5 if bond > 0 else 0.5, "미국 금리", f"미국 10년 금리 {bond:+.1f}%. 금리가 오르면 성장주(기술주)에 부담이에요.")
+    china = (now_obj.get("china") or {}).get("stories") or []
+    # 중국 뉴스: 방향이 있는 소식 3건까지, 많이 보도된 건(5곳 이상) 1점, 아니면 0.6점. 합이 2점을 넘으면 비율대로 줄여요
+    cn_news = []
+    for x in sorted(china, key=lambda x: -x.get("n", 1)):   # 많이 보도된 것부터
+        im = x.get("impact") or china_impact(x.get("title"))
+        if im["dir"] and len(cn_news) < 3:
+            cn_news.append((x, im, im["dir"] * (1.0 if x.get("n", 1) >= 5 else 0.6)))
+    tot = sum(abs(v) for _, _, v in cn_news)
+    for x, im, v in cn_news:
+        add(v * min(1.0, 2.0 / tot), "중국 뉴스 · " + im["label"], f"{_trim(x['title'], 46)} ({x.get('n', 1)}곳). {im['why']}")
+    score = sum(f["p"] for f in F)
+    F.sort(key=lambda f: -abs(f["p"]))
+    notes = []
     for m in ("kr", "us", "cn"):
         if ph[m][0] == "open" and ph[m][2] and ts - ph[m][2] < 3600:
             notes.append(f"{BRIEF_MKTS[m][2][3:]} 장 초반이라 흔들림이 커요. 새로 들어가는 건 "
                          f"{datetime.fromtimestamp(ph[m][2] + 3600, KST):%H:%M} 이후가 덜 흔들려요.")
-    score = (kr or 0) + (us or 0) + 0.5 * (cn or 0) - 0.1 * (vpct or 0) - (fxp or 0)
-    tone = "좋음" if score >= 1 else "조심" if score <= -1 else "중립"
+    tone = "좋음" if score >= 1.5 else "조심" if score <= -1.5 else "중립"
     sell, buy, risk = now_obj.get("sell") or [], now_obj.get("buy") or [], now_obj.get("risk") or []
     open_m = [m for m in BRIEF_MKTS if ph[m][0] == "open"]
     todo = []
@@ -2558,7 +2619,7 @@ def market_brief(idx_entries, now_obj, ts, held_names=(), prev=None):
     changed = bool(diff)
     if prev and not diff:
         diff.append("큰 변화 없음")
-    return {"tone": tone, "score": round(score, 2), "lines": lines, "mlines": mlines, "notes": notes, "todo": todo, "changed": changed,
+    return {"tone": tone, "score": round(score, 1), "factors": F, "lines": lines, "mlines": mlines, "notes": notes, "todo": todo, "changed": changed,
             "open": open_m, "diff": diff, "new": new, "snap": cur}
 
 
@@ -2566,9 +2627,15 @@ def embed_market_brief(b, when, now_obj, dash, prev_at=None, next_at=None):
     icon = {"좋음": "🟢", "조심": "🟠"}.get(b["tone"], "⚪")
     sell, buy, risk = now_obj.get("sell") or [], now_obj.get("buy") or [], now_obj.get("risk") or []
     china = (now_obj.get("china") or {}).get("stories") or []
-    d = [f"{icon} **분위기 {b['tone']}** · {b['todo']}", ""] + b["lines"]
+    d = [f"{icon} **분위기 {b['tone']} ({b['score']:+.1f})** · {b['todo']}", ""] + b["lines"]
+    good = [f for f in b.get("factors", []) if f["p"] > 0][:3]
+    bad = [f for f in b.get("factors", []) if f["p"] < 0][:3]
+    if good or bad:
+        d += ["", f"**왜 {b['tone']}인가요?**"]
+        d += [f"➕ {f['p']:+.1f} {f['t']} — {f['why']}" for f in good]
+        d += [f"➖ {f['p']:+.1f} {f['t']} — {f['why']}" for f in bad]
     if b["notes"]:
-        d += ["", "**같이 보면**"] + [f"· {x}" for x in b["notes"][:6]]
+        d += [f"⏱ {x}" for x in b["notes"][:3]]
 
     def names(lst, fn):
         return ", ".join(fn(x) for x in lst[:4]) + (f" 외 {len(lst) - 4}" if len(lst) > 4 else "")
