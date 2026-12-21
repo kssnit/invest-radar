@@ -414,6 +414,26 @@
   .stories .sm .nm { color: var(--accent-2); font-weight: 600; }
   .stories .sm .nm.held { color: var(--warn); }
   .nowfoot { margin-top: 18px; color: var(--ink-3); font-size: 12px; line-height: 1.7; }
+  .brief { margin-top: 16px; padding: 16px 18px; border-radius: var(--r-lg); background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--flat); }
+  .brief.good { border-left-color: var(--good); } .brief.warn { border-left-color: var(--warn); }
+  .brief .b-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .brief .b-top h2 { margin: 0; font-size: 16.5px; font-weight: 750; }
+  .brief .b-tone { font-size: 12.5px; font-weight: 750; padding: 3px 9px; border-radius: 999px; background: var(--panel-2); color: var(--ink-2); }
+  .brief .b-tone.good { background: rgba(52, 199, 123, .14); color: var(--good); } .brief .b-tone.warn { background: rgba(242, 169, 59, .14); color: var(--warn); }
+  .brief .b-when { margin-left: auto; font-size: 12px; color: var(--ink-3); }
+  .brief .b-todo { margin: 10px 0 8px; font-size: 14.5px; font-weight: 650; line-height: 1.5; }
+  .brief .b-rows { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .brief .b-row { display: grid; grid-template-columns: 84px 128px minmax(0, 1fr); align-items: center; gap: 4px 10px; font-size: 13.5px; }
+  .brief .b-mk { display: flex; align-items: center; gap: 6px; font-weight: 700; }
+  .brief .b-ph { font-size: 12px; color: var(--ink-3); } .brief .b-ph.on { color: var(--good); font-weight: 650; }
+  .brief .b-v { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .brief .b-v .nw b { color: var(--ink-3); font-weight: 600; margin-right: 5px; }
+  .brief .b-h { margin: 12px 0 4px; font-size: 13px; color: var(--ink-3); font-weight: 700; }
+  .brief .b-notes { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.6; color: var(--ink-2); }
+  .brief .b-notes a { color: var(--accent-2); }
+  .brief .b-calm { margin: 10px 0 0; font-size: 13px; color: var(--ink-3); }
+  .brief .b-diff { margin: 10px 0 0; font-size: 13px; color: var(--ink-2); } .brief .b-diff b { color: var(--ink); margin-right: 4px; }
+  .brief .b-next { margin: 8px 0 0; font-size: 12px; color: var(--ink-3); } .brief .b-next b { color: var(--ink-2); }
   .calm { padding: 16px; border-radius: var(--r-lg); background: var(--panel); border: 1px dashed var(--line-2); color: var(--ink-2); font-size: 13.5px; line-height: 1.6; }
   .item .dup { color: var(--accent-2); font-weight: 600; }
   .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
@@ -448,6 +468,10 @@
     .tabs button { font-size: 13.5px; padding: 9px 4px; gap: 5px; }
     .two { grid-template-columns: minmax(0, 1fr); }
     .nowbar { padding: 10px 12px; font-size: 12.5px; }
+    .brief { padding: 13px 13px; }
+    .brief .b-when { margin-left: 0; width: 100%; }
+    .brief .b-row { grid-template-columns: 64px minmax(0, 1fr); }
+    .brief .b-row .b-v { grid-column: 1 / -1; }
     .nowbar .nextb { width: 100%; }
     .pick { padding: 12px 13px; }
     .p-price svg { width: 72px; }
@@ -687,7 +711,7 @@
   function bySym(sym) { var all = entries(); for (var i = 0; i < all.length; i++) if (all[i].symbol === sym) return all[i]; return null; }
   // 자주 쓰는 지수 (네이버 코드 · 예전 코드)
   var SYM = { ks: ["KOSPI", "^KS11"], kq: ["KOSDAQ", "^KQ11"], sp: [".INX", "^GSPC"], nq: [".IXIC", "^IXIC"], sox: [".SOX", "^SOX"], fx: ["FX_USDKRW", "KRW=X"],
-    ss: [".SSEC"], cs: [".CSI300"], hs: [".HSI"], cny: ["FX_CNYKRW"] };
+    ss: [".SSEC"], cs: [".CSI300"], hs: [".HSI"], cny: ["FX_CNYKRW"], vix: [".VIX", "^VIX"], tny: ["US10YT=RR", "^TNX"] };
   function pick1(key) { var l = SYM[key]; for (var i = 0; i < l.length; i++) { var e = bySym(l[i]); if (e && !e.missing) return e; } return null; }
   function stockByCode(code) { var s = (MARKET && MARKET.stocks) || []; for (var i = 0; i < s.length; i++) if (s[i].code === code) return s[i]; return null; }
   function isOpen(e) {
@@ -1809,6 +1833,125 @@
     return '<li><a' + (link ? ' href="' + esc(link) + '" target="_blank" rel="noopener"' : "") + '><span class="nsrc ' + esc(s.level || "") + '">' + (s.n || 1) + "곳</span>" +
       '<span class="st">' + esc(s.title) + '</span><span class="sm">' + (names ? names + " · " : "") + esc(s.source || "") + (s.time ? " · " + esc(ago(s.time * 1000)) : "") + "</span></a></li>";
   }
+  // ---------- 세 시장 점검: 국내·미국·중국을 함께 본 요약. 새로고침할 때와 시세가 바뀔 때마다 이 자리에서 다시 계산해요.
+  // 기준은 휴대폰 봇(monitor.py 의 market_brief)이 30분마다 디스코드로 보내는 점검과 같아요. 바꿀 때는 둘 다 바꿔요.
+  var SEMI_HINT = ["반도체", "하이닉스", "삼성전자", "한미반도체", "엔비디아", "브로드컴", "마이크론", "TSMC", "AMD"];
+  var BRIEF_MK = { kr: ["ks", "국내", "kr"], us: ["sp", "미국", "us"], cn: ["ss", "중국", "cn"] };
+  function nextOpen(m) {   // 다음 정규장 시작 (5분 단위로 찾아요)
+    var fn = m === "us" ? usPhase : m === "cn" ? function (t) { return cnPhase(t, false); } : krPhase;
+    var t = Math.ceil(Date.now() / 300000) * 300000;
+    for (var i = 0; i < 12 * 24 * 5; i++, t += 300000) if (fn(t) === "regular") return t;
+    return 0;
+  }
+  function dayClock(t) {
+    var p = kstParts(t), d = p.year + "-" + p.month + "-" + p.day, diff = daysBetween(todayKST(), d);
+    return (diff === 0 ? "" : diff === 1 ? "내일 " : (+p.month) + "/" + (+p.day) + " ") + p.hour + ":" + p.minute;
+  }
+  function mkPhase(m) {
+    var e = pick1(BRIEF_MK[m][0]);
+    if (!e) return null;
+    if (isOpen(e) && e.ses) {
+      var mins = Math.floor(Date.now() / 60000 - e.ses[0] / 60);
+      return { open: true, start: e.ses[0] * 1000, word: mins < 5 ? "장 시작 직후" : mins < 60 ? "장중 " + mins + "분째" : "장중" };
+    }
+    var ph = phaseNow(m, e), nx = nextOpen(m);
+    if (ph === "lunch") return { open: false, word: "점심 휴장" + (nx ? " · " + dayClock(nx) + " 재개" : "") };
+    if (ph === "holiday") return { open: false, word: "휴장" };
+    return { open: false, word: nx ? dayClock(nx) + " 개장" : "장 마감" };
+  }
+  function briefModel() {
+    var N = nowObj() || {};
+    function e1(k) { var e = pick1(k); return e && !e.missing ? e : null; }
+    function pc(k) { var e = e1(k); return e && e.pct != null ? e.pct : null; }
+    function avg(keys) { var v = keys.map(pc).filter(function (x) { return x != null; }); return v.length ? v.reduce(function (a, b) { return a + b; }, 0) / v.length : null; }
+    function sp(v) { return (v > 0 ? "+" : "") + fmt(v, 1); }
+    var ph = { kr: mkPhase("kr"), us: mkPhase("us"), cn: mkPhase("cn") };
+    var kr = avg(["ks", "kq"]), us = avg(["sp", "nq"]), cn = avg(["ss", "hs"]), sox = pc("sox"), fx = e1("fx"), vix = e1("vix"), bond = pc("tny");
+    var held = ((MARKET && MARKET.stocks) || []).filter(function (x) { return x.held !== false; }).map(function (x) { return x.name; });
+    var semi = held.filter(function (n) { return SEMI_HINT.some(function (h) { return n.indexOf(h) >= 0; }); }).sort().slice(0, 3);
+    var notes = [];
+    if (us != null && Math.abs(us) >= 0.7 && ph.us && !ph.us.open)
+      notes.push("미국 증시가 " + (us > 0 ? "크게 올라" : "크게 내려") + " 끝났어요 (S&P·나스닥 평균 " + sp(us) + "%). 국내 장에 " + (us > 0 ? "힘이 될" : "부담이 될") + " 수 있어요.");
+    if (sox != null && Math.abs(sox) >= 1.5)
+      notes.push("미국 반도체 " + (sox > 0 ? "강세" : "약세") + "(필라델피아 반도체 " + sp(sox) + "%) → 국내·미국 반도체주에 " + (sox > 0 ? "힘이 될 수 있어요" : "부담이 될 수 있어요") +
+        (semi.length ? " (보유 중: " + semi.join(", ") + ")" : "") + ".");
+    if (cn != null && Math.abs(cn) >= 1)
+      notes.push("중국 증시 " + (cn > 0 ? "강세" : "약세") + "(상해·항셍 평균 " + sp(cn) + "%) → 중국 소비·소재 관련 국내주(화장품·면세·철강·화학)에 " + (cn > 0 ? "좋은" : "부담스러운") + " 신호예요.");
+    var CH = (N.china && N.china.stories) || [], kor = CH.filter(function (x) { return (x.tags || []).indexOf("한국 영향") >= 0; })[0] || CH[0];
+    if (kor && (kor.n || 1) >= 2) notes.push({ t: "중국 뉴스: " + kor.title + " (" + kor.n + "곳" + ((kor.tags || []).length ? " · " + kor.tags.slice(0, 2).join("·") : "") + ")", url: kor.url });
+    if (fx && fx.pct != null && Math.abs(fx.pct) >= 0.5)
+      notes.push(fx.pct > 0 ? "달러/원 상승(원화 약세) → 외국인 매도가 늘 수 있어요. 수출주에는 유리해요." : "달러/원 하락(원화 강세) → 외국인 매수에 우호적이에요. 수입·내수주에 유리해요.");
+    if (vix && vix.price != null && (vix.price >= 25 || (vix.pct || 0) >= 10))
+      notes.push("VIX " + fmt(vix.price, 1) + (vix.pct != null ? " (" + sp(vix.pct) + "%)" : "") + " → 시장 불안이 커요. 한 번에 크게 사고팔지 않는 게 좋아요.");
+    if (bond != null && Math.abs(bond) >= 1.5)
+      notes.push("미국 10년 금리 " + (bond > 0 ? "상승" : "하락") + "(" + sp(bond) + "%) → 성장주(기술주)에 " + (bond > 0 ? "부담" : "힘") + "이 될 수 있어요.");
+    ["kr", "us", "cn"].forEach(function (m) {
+      var x = ph[m];
+      if (x && x.open && Date.now() - x.start < 3600000) notes.push(BRIEF_MK[m][1] + " 장 초반이라 흔들림이 커요. 새로 들어가는 건 " + hhmm(x.start + 3600000) + " 이후가 덜 흔들려요.");
+    });
+    var score = (kr || 0) + (us || 0) + 0.5 * (cn || 0) - 0.1 * ((vix && vix.pct) || 0) - ((fx && fx.pct) || 0);
+    var tone = score >= 1 ? "좋음" : score <= -1 ? "조심" : "중립";
+    var sell = N.sell || [], buy = N.buy || [], risk = N.risk || [], openM = ["kr", "us", "cn"].filter(function (m) { return ph[m] && ph[m].open; });
+    var todo = [];
+    if (sell.length) todo.push("보유 정리 검토 " + sell.length + "개(" + sell[0].name + "부터)");
+    var liveBuy = buy.filter(function (p) { return openM.indexOf(p.mkt) >= 0; });
+    if (liveBuy.length) todo.push("진입 검토 " + liveBuy.length + "개(지금 열린 시장)");
+    else if (buy.length) todo.push("진입 검토 " + buy.length + "개(그 시장이 열리면)");
+    return { tone: tone, ph: ph, notes: notes, todo: todo.length ? "할 일: " + todo.join(" · ") : "서두를 신호는 없어요. 지켜보면 돼요",
+      snap: { at: Date.now(), sell: sell.map(function (r) { return r.code; }), buy: buy.map(function (p) { return p.code; }), risk: risk.map(function (p) { return p.code; }),
+        ix: { KOSPI: pc("ks"), ".INX": pc("sp"), ".SSEC": pc("ss") } },
+      names: sell.concat(buy, risk).reduce(function (o, x) { o[x.code] = x.name; return o; }, {}) };
+  }
+  // 지난번 확인: 이 화면을 연 때의 직전 기록(20분 넘게 지난 것)과 비교해요
+  var BRIEF_BASE = null, BRIEF_BASE_DONE = false;
+  function briefDiff(b) {
+    if (!BRIEF_BASE_DONE) {
+      BRIEF_BASE_DONE = true;
+      var old = null;
+      try { old = JSON.parse(localStorage.getItem("radar-brief-base") || "null"); } catch (err) { old = null; }
+      if (old && Date.now() - old.at < 3 * 86400000) BRIEF_BASE = old;
+      if (!old || Date.now() - old.at >= 20 * 60000) { try { localStorage.setItem("radar-brief-base", JSON.stringify(b.snap)); } catch (err) { /* 저장 안 돼도 괜찮아요 */ } }
+    }
+    var P = BRIEF_BASE;
+    if (!P || Date.now() - P.at < 60000) return null;
+    var out = [];
+    [["sell", "정리 검토"], ["buy", "진입 검토"], ["risk", "위험"]].forEach(function (k) {
+      var nw = b.snap[k[0]].filter(function (c) { return (P[k[0]] || []).indexOf(c) < 0; }), gone = (P[k[0]] || []).filter(function (c) { return b.snap[k[0]].indexOf(c) < 0; });
+      if (nw.length) out.push("새 " + k[1] + ": " + nw.slice(0, 4).map(function (c) { return b.names[c] || c; }).join(", "));
+      if (gone.length) out.push(k[1] + "에서 빠짐 " + gone.length + "개");
+    });
+    [["KOSPI", "코스피"], [".INX", "S&P"], [".SSEC", "상해"]].forEach(function (k) {
+      var a = (P.ix || {})[k[0]], c = b.snap.ix[k[0]];
+      if (a != null && c != null && Math.abs(c - a) >= 0.3) out.push(k[1] + " " + (c - a > 0 ? "+" : "") + fmt(c - a, 1) + "%p");
+    });
+    return { at: P.at, items: out.length ? out : ["큰 변화 없음"] };
+  }
+  function briefPanel(N) {
+    var b = briefModel(), d = briefDiff(b), nx = N.next || {};
+    var tcls = { "좋음": "good", "조심": "warn" }[b.tone] || "flat", ticon = { "좋음": "🟢", "조심": "🟠" }[b.tone] || "⚪";
+    var rows = [["kr", [["ks", "코스피"], ["kq", "코스닥"]]], ["us", [["sp", "S&P"], ["nq", "나스닥"], ["sox", "반도체"]]], ["cn", [["ss", "상해"], ["hs", "항셍"]]]].map(function (r) {
+      var x = b.ph[r[0]], vals = r[1].map(function (k) { var e = pick1(k[0]); return e && !e.missing ? '<span class="nw"><b>' + k[1] + "</b>" + chgHTML(e, false) + "</span>" : ""; }).join("");
+      if (!x || !vals) return "";
+      return '<div class="b-row"><span class="b-mk">' + iconHTML(r[0], "sm") + BRIEF_MK[r[0]][1] + '</span><span class="b-ph' + (x.open ? " on" : "") + '">' + esc(x.word) + '</span><span class="b-v">' + vals + "</span></div>";
+    }).join("");
+    var fx = pick1("fx"), cny = pick1("cny");
+    if (fx && !fx.missing) rows += '<div class="b-row"><span class="b-mk">' + iconHTML("usd", "sm") + '환율</span><span class="b-ph"></span><span class="b-v"><span class="nw"><b>달러/원</b>' +
+      fmt(fx.price, 1) + " " + chgHTML(fx, false) + "</span>" + (cny && !cny.missing ? '<span class="nw"><b>위안/원</b>' + fmt(cny.price, 2) + "</span>" : "") + "</span></div>";
+    var notes = b.notes.map(function (n) {
+      if (typeof n === "string") return "<li>" + esc(n) + "</li>";
+      var link = safeUrl(n.url);
+      return "<li>" + (link ? '<a href="' + esc(link) + '" target="_blank" rel="noopener">' + esc(n.t) + "</a>" : esc(n.t)) + "</li>";
+    }).join("");
+    var next = nx.b30 ? "다음 점검 알림 <b>" + dayClock(nx.b30 * 1000) + "</b> (" + dur(nx.b30 * 1000 - Date.now()) + " 뒤) · 세 시장 중 한 곳이라도 열려 있으면 30분마다 디스코드로 보내요" :
+      "휴대폰 봇을 업데이트하면(Termux에서 <code>radar update</code>) 이 점검을 30분마다 디스코드로도 보내요";
+    return '<section class="brief ' + tcls + '"><div class="b-top"><span class="b-tone ' + tcls + '">' + ticon + " 분위기 " + esc(b.tone) + '</span><h2>세 시장 점검</h2>' +
+      '<span class="b-when num">' + hms(Date.now()) + " 기준 · 시세가 바뀔 때마다 새로 계산</span></div>" +
+      '<p class="b-todo">' + esc(b.todo) + "</p>" + '<div class="b-rows">' + rows + "</div>" +
+      (notes ? '<h3 class="b-h">같이 보면</h3><ul class="b-notes">' + notes + "</ul>" : '<p class="b-calm">세 시장 사이에 눈에 띄게 주고받는 신호는 없어요.</p>') +
+      (d ? '<p class="b-diff"><b>지난번 확인(' + esc(dayClock(d.at)) + ") 이후</b> " + esc(d.items.join(" · ")) + "</p>" : "") +
+      '<p class="b-next">' + next + "</p></section>";
+  }
+
   var CN_TAG_CLS = { "정책": "pol", "미중": "geo", "시장": "mkt", "경제지표": "eco", "한국 영향": "kor" };
   function chinaRow(s) {
     var link = safeUrl(s.url), held = s.held || [];
@@ -1846,11 +1989,11 @@
       return;
     }
     var nx = N.next || {}, nxt = [];
-    if (nx.kr) nxt.push('<span class="nw">국내 <b>' + hoursLeft(nx.kr) + "</b><small>" + clockWord(nx.kr) + "</small></span>");
-    if (nx.us) nxt.push('<span class="nw">미국 <b>' + hoursLeft(nx.us) + "</b><small>" + clockWord(nx.us) + "</small></span>");
+    if (!nx.b30 && nx.kr) nxt.push('<span class="nw">국내 <b>' + hoursLeft(nx.kr) + "</b><small>" + clockWord(nx.kr) + "</small></span>");
+    if (!nx.b30 && nx.us) nxt.push('<span class="nw">미국 <b>' + hoursLeft(nx.us) + "</b><small>" + clockWord(nx.us) + "</small></span>");
     var sell = N.sell || [], buy = N.buy || [], risk = N.risk || [], wl = N.watch || [], stories = N.stories || [];
     renderNowBadge();
-    var h = nxt.length ? '<div class="nowbar"><div class="nextb">다음 점검 알림 · ' + nxt.join(" · ") + "</div></div>" : "";
+    var h = briefPanel(N) + (nxt.length ? '<div class="nowbar"><div class="nextb">장 시작 1시간 뒤 점검 알림 · ' + nxt.join(" · ") + "</div></div>" : "");
     if (sell.length) h += '<section class="nsec"><h2>빠질지 볼 종목 <span class="cnt">보유 ' + sell.length + "</span></h2>" +
       '<p class="sub">많이 올랐거나, 고점에서 막 꺾였거나, 매수가 아래로 내려간 보유 종목이에요. 팔 이유와 들고 갈 이유를 나란히 보여드려요. 카드를 누르면 그래프와 자세한 이유가 나와요.</p><div class="picks">' + sell.map(sellCard).join("") + "</div></section>";
     h += '<section class="nsec"><h2>들어갈지 볼 종목 <span class="cnt">' + buy.length + "</span></h2>" +

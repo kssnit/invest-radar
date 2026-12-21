@@ -40,7 +40,7 @@ try:
 except ImportError:  # 윈도우
     fcntl = None
 
-VERSION = "2.10.0-phone"
+VERSION = "2.11.0-phone"
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -919,7 +919,7 @@ DEFAULT_SIGNALS = {"enabled": True, "kr": True, "us": True, "cn": True, "kr_afte
                    "take_profit_pct": 30, "trail_pct": 8, "stop_loss_pct": -10, "ma20_gap_pct": 15, "peak_days": 60,
                    "sell_min": 3, "include_etf": False, "brief_picks": 3, "news_min": 2.5, "chase_pct": 12, "chase_rsi": 75,
                    "instant": True, "instant_after_open_minutes": 10, "instant_buy_score": 45, "instant_risk_score": -40,
-                   "instant_daily_max": 6}
+                   "instant_daily_max": 6, "brief_every_minutes": 30, "brief_open_only": True}
 
 
 def naver_get(url, referer=None):
@@ -2368,6 +2368,163 @@ def short_reasons(items):
     return lines, labels
 
 
+# ---------------------------------------------------------------- 세 시장 점검 (30분마다)
+# 국내·미국·중국 지수와 환율·VIX·미국 금리를 같이 보고, 시장끼리 주고받는 영향을 규칙으로 짚어요.
+# 대시보드(docs/index.html 의 briefModel)도 같은 기준으로 새로고침할 때마다 계산해요. 기준을 바꾸면 둘 다 바꿔요.
+BRIEF_MKTS = {"kr": ("kr_index", "KOSPI", "🇰🇷 국내"), "us": ("world_index", ".INX", "🇺🇸 미국"), "cn": ("world_index", ".SSEC", "🇨🇳 중국")}
+SEMI_HINT = ("반도체", "하이닉스", "삼성전자", "한미반도체", "엔비디아", "브로드컴", "마이크론", "TSMC", "AMD")
+
+
+def market_phase(mkt, ix, ts):
+    """('open'|'closed'|'pre', 설명, 장 시작 epoch)"""
+    kind, code, _ = BRIEF_MKTS[mkt]
+    ses = session_window(kind, ts, code)
+    e = ix.get(code) or {}
+    if ses and ses[0] <= ts <= ses[1] and e.get("st") == "OPEN":
+        mins = int((ts - ses[0]) // 60)
+        return "open", "장 시작 직후" if mins < 5 else f"장중 {mins}분째" if mins < 60 else "장중", ses[0]
+    nxt = session_window(kind, ts + 20 * 3600, code)
+    if nxt and ts < nxt[0] <= ts + 20 * 3600:
+        return "pre", datetime.fromtimestamp(nxt[0], KST).strftime("%H:%M") + " 개장", nxt[0]
+    return "closed", "장 마감", ses[0] if ses else None
+
+
+def market_brief(idx_entries, now_obj, ts, held_names=(), prev=None):
+    """세 시장을 함께 본 점검 요약. tone(좋음/중립/조심), 시장별 한 줄, 함께 볼 점, 할 일, 지난 점검 대비 변화."""
+    ix = {e["symbol"]: e for e in idx_entries if not e.get("missing")}
+
+    def pct(sym):
+        return (ix.get(sym) or {}).get("pct")
+
+    def avg(*syms):
+        v = [pct(x) for x in syms if pct(x) is not None]
+        return sum(v) / len(v) if v else None
+    ph = {m: market_phase(m, ix, ts) for m in BRIEF_MKTS}
+    kr, us, cn = avg("KOSPI", "KOSDAQ"), avg(".INX", ".IXIC"), avg(".SSEC", ".HSI")
+    sox, vix, fx, bond = pct(".SOX"), ix.get(".VIX") or {}, ix.get("FX_USDKRW") or {}, pct("US10YT=RR")
+    cny = ix.get("FX_CNYKRW") or {}
+
+    def seg(pairs):
+        return " · ".join(f"{n} {_fmt_pct(pct(sym))}" for n, sym in pairs if pct(sym) is not None)
+    lines = []
+    for m, pairs in (("kr", [("코스피", "KOSPI"), ("코스닥", "KOSDAQ")]),
+                     ("us", [("S&P", ".INX"), ("나스닥", ".IXIC"), ("반도체", ".SOX")]),
+                     ("cn", [("상해", ".SSEC"), ("항셍", ".HSI")])):
+        body = seg(pairs)
+        if body:
+            lines.append(f"{BRIEF_MKTS[m][2]} {ph[m][1]} · {body}")
+    if fx.get("price") is not None:
+        lines.append(f"💱 달러/원 {fx['price']:,.1f} ({_fmt_pct(fx.get('pct'))})"
+                     + (f" · 위안/원 {cny['price']:,.2f}" if cny.get("price") is not None else ""))
+    notes = []
+    held_semi = [n for n in held_names if any(h in n for h in SEMI_HINT)]
+    kr_ahead = ph["kr"][0] != "closed" or (ph["kr"][0] == "closed" and ph["us"][0] != "open")
+    if us is not None and abs(us) >= 0.7 and ph["us"][0] != "open" and kr_ahead:
+        notes.append(f"미국 증시가 {'크게 올라' if us > 0 else '크게 내려'} 끝났어요 (S&P·나스닥 평균 {us:+.1f}%). "
+                     f"국내 장에 {'힘이 될' if us > 0 else '부담이 될'} 수 있어요.")
+    if sox is not None and abs(sox) >= 1.5:
+        notes.append(f"미국 반도체 {'강세' if sox > 0 else '약세'}(필라델피아 반도체 {sox:+.1f}%) → 국내·미국 반도체주에 "
+                     f"{'힘이 될 수 있어요' if sox > 0 else '부담이 될 수 있어요'}" + (f" (보유 중: {', '.join(sorted(held_semi)[:3])})" if held_semi else "") + ".")
+    if cn is not None and abs(cn) >= 1.0:
+        notes.append(f"중국 증시 {'강세' if cn > 0 else '약세'}(상해·항셍 평균 {cn:+.1f}%) → 중국 소비·소재 관련 국내주"
+                     f"(화장품·면세·철강·화학)에 {'좋은' if cn > 0 else '부담스러운'} 신호예요.")
+    china = (now_obj.get("china") or {}).get("stories") or []
+    kor = next((x for x in china if "한국 영향" in (x.get("tags") or [])), None) or next(iter(china), None)
+    if kor and kor.get("n", 1) >= 2:
+        notes.append(f"중국 뉴스: {_trim(kor['title'], 50)} ({kor.get('n', 1)}곳" + (f" · {'·'.join(kor['tags'][:2])}" if kor.get("tags") else "") + ")")
+    fxp = fx.get("pct")
+    if fxp is not None and abs(fxp) >= 0.5:
+        notes.append("달러/원 상승(원화 약세) → 외국인 매도가 늘 수 있어요. 수출주에는 유리해요." if fxp > 0 else
+                     "달러/원 하락(원화 강세) → 외국인 매수에 우호적이에요. 수입·내수주에 유리해요.")
+    vp, vpct = vix.get("price"), vix.get("pct")
+    if vp is not None and (vp >= 25 or (vpct or 0) >= 10):
+        notes.append(f"VIX {vp:.1f}" + (f" ({vpct:+.0f}%)" if vpct is not None else "") + " → 시장 불안이 커요. 한 번에 크게 사고팔지 않는 게 좋아요.")
+    if bond is not None and abs(bond) >= 1.5:
+        notes.append(f"미국 10년 금리 {'상승' if bond > 0 else '하락'}({bond:+.1f}%) → 성장주(기술주)에 {'부담' if bond > 0 else '힘'}이 될 수 있어요.")
+    for m in ("kr", "us", "cn"):
+        if ph[m][0] == "open" and ph[m][2] and ts - ph[m][2] < 3600:
+            notes.append(f"{BRIEF_MKTS[m][2][3:]} 장 초반이라 흔들림이 커요. 새로 들어가는 건 "
+                         f"{datetime.fromtimestamp(ph[m][2] + 3600, KST):%H:%M} 이후가 덜 흔들려요.")
+    score = (kr or 0) + (us or 0) + 0.5 * (cn or 0) - 0.1 * (vpct or 0) - (fxp or 0)
+    tone = "좋음" if score >= 1 else "조심" if score <= -1 else "중립"
+    sell, buy, risk = now_obj.get("sell") or [], now_obj.get("buy") or [], now_obj.get("risk") or []
+    open_m = [m for m in BRIEF_MKTS if ph[m][0] == "open"]
+    todo = []
+    if sell:
+        todo.append(f"보유 정리 검토 {len(sell)}개({sell[0]['name']}부터)")
+    live_buy = [p for p in buy if p.get("mkt") in open_m]
+    if live_buy:
+        todo.append(f"진입 검토 {len(live_buy)}개(지금 열린 시장)")
+    elif buy:
+        todo.append(f"진입 검토 {len(buy)}개(그 시장이 열리면)")
+    todo = ("할 일: " + " · ".join(todo)) if todo else "서두를 신호는 없어요. 지켜보면 돼요"
+    diff = []
+    cur = {"sell": [r["code"] for r in sell], "buy": [p["code"] for p in buy], "risk": [p["code"] for p in risk],
+           "ix": {k: pct(k) for k in ("KOSPI", ".INX", ".SSEC") if pct(k) is not None}}
+    new = {"sell": [], "buy": [], "risk": []}
+    if prev:
+        names = {r["code"]: r["name"] for r in sell + buy + risk}
+        for k, lab in (("sell", "정리 검토"), ("buy", "진입 검토"), ("risk", "위험")):
+            new[k] = [c for c in cur[k] if c not in (prev.get(k) or [])]
+            gone = [c for c in (prev.get(k) or []) if c not in cur[k]]
+            if new[k]:
+                diff.append(f"새 {lab}: " + ", ".join(names.get(c, c) for c in new[k][:4]))
+            if gone:
+                diff.append(f"{lab}에서 빠짐 {len(gone)}개")
+        for k, n in (("KOSPI", "코스피"), (".INX", "S&P"), (".SSEC", "상해")):
+            a, b = (prev.get("ix") or {}).get(k), cur["ix"].get(k)
+            if a is not None and b is not None and abs(b - a) >= 0.3:
+                diff.append(f"{n} {b - a:+.1f}%p")
+    else:
+        new = {k: list(cur[k]) for k in ("sell", "buy", "risk")}
+    if prev and not diff:
+        diff.append("큰 변화 없음")
+    return {"tone": tone, "score": round(score, 2), "lines": lines, "notes": notes, "todo": todo,
+            "open": open_m, "diff": diff, "new": new, "snap": cur}
+
+
+def embed_market_brief(b, when, now_obj, dash, prev_at=None, next_at=None):
+    icon = {"좋음": "🟢", "조심": "🟠"}.get(b["tone"], "⚪")
+    sell, buy, risk = now_obj.get("sell") or [], now_obj.get("buy") or [], now_obj.get("risk") or []
+    china = (now_obj.get("china") or {}).get("stories") or []
+    d = [f"{icon} **분위기 {b['tone']}** · {b['todo']}", ""] + b["lines"]
+    if b["notes"]:
+        d += ["", "**같이 보면**"] + [f"· {x}" for x in b["notes"][:6]]
+
+    def names(lst, fn):
+        return ", ".join(fn(x) for x in lst[:4]) + (f" 외 {len(lst) - 4}" if len(lst) > 4 else "")
+    if sell:
+        d += ["", f"**📤 보유 정리 검토 {len(sell)}**: " + names(sell, lambda r: f"{r['name']}"
+                                                                 + (f"({r['gain']:+.0f}%)" if r.get("gain") is not None else ""))]
+    if buy:
+        d += [f"**🟢 진입 검토 {len(buy)}**: " + names(buy, lambda p: f"{p['name']}[{BRIEF_LABEL.get(p.get('mkt'), '')}] {p['score']:+d}")]
+    if risk:
+        d += [f"**🔴 위험 {len(risk)}**: " + names(risk, lambda p: f"{p['name']}[{BRIEF_LABEL.get(p.get('mkt'), '')}]")]
+    if china:
+        d += ["", "**🇨🇳 중국 주요 뉴스**"] + [f"· [{_trim(x['title'], 60)}]({x['url']}) ({x.get('n', 1)}곳)" if x.get("url") else
+                                         f"· {_trim(x['title'], 60)} ({x.get('n', 1)}곳)" for x in china[:2]]
+    if b["diff"]:
+        d += ["", (f"**지난 점검({prev_at}) 이후**: " if prev_at else "**지난 점검 이후**: ") + " · ".join(b["diff"])]
+    if dash:
+        d += ["", f"[대시보드 '지금 볼 것'에서 그래프와 이유 보기]({dash})"]
+    short = (f"🧭 세 시장 점검 {when} · {icon}{b['tone']}\n{b['todo']}\n"
+             + "\n".join(x[:46] for x in b["lines"][:3]))
+    foot = "30분마다 · 세 시장 중 한 곳이라도 열려 있을 때" + (f" · 다음 {next_at}" if next_at else "") + " · 규칙 기반 참고 신호예요. 판단은 직접 하세요."
+    return {"title": f"🧭 세 시장 점검 · {when}", "color": COLOR["brief"], "description": _trim("\n".join(d), 3800),
+            "footer": {"text": foot}, "kakao": _trim(short, 200)}
+
+
+def next_brief30(ts, every_min=30, open_only=True, mkts=("kr", "us", "cn")):
+    """다음 30분 점검 시각 (세 시장 중 한 곳이라도 정규장인 칸만. 공휴일은 따지지 않아요)"""
+    step = int(every_min * 60)
+    t = (int(ts) // step + 1) * step
+    for _ in range(int(4 * 86400 / step)):
+        if not open_only or any((lambda w: w and w[0] <= t < w[1])(session_window(BRIEF_MKTS[m][0], t, BRIEF_MKTS[m][1])) for m in mkts):
+            return t
+        t += step
+    return None
+
+
 def embed_brief_head(mkt, when, mood, counts, dash):
     lab = BRIEF_LABEL[mkt]
     parts = [f"{k} {v}" for k, v in counts if v]
@@ -2960,7 +3117,10 @@ class Radar:
         watch = sorted([p for p in picks if p["verdict"] == "watch"], key=lambda p: -p["news_score"])
         risk = sorted([p for p in picks if p["verdict"] == "risk"], key=lambda p: p["score"])
         nxt = {}
-        if sc.get("enabled", True):
+        if self.brief30_on():
+            nxt["b30"] = next_brief30(ts, float(sc["brief_every_minutes"]), sc.get("brief_open_only", True), self.brief30_mkts())
+            nxt["every"] = float(sc["brief_every_minutes"])
+        elif sc.get("enabled", True):
             for mkt in ("kr", "us"):
                 if sc.get(mkt, True):
                     nxt[mkt] = next_brief_at(mkt, ts, float(sc[f"{mkt}_after_open_minutes"]))
@@ -2971,6 +3131,7 @@ class Radar:
         return {"at": int(ts), "sell": sells, "buy": buy[:show * 2], "watch": watch[:show], "risk": risk[:show], "entries": ents,
                 "stories": found.get("stories", [])[:8], "scan": found.get("scan", {}), "next": nxt, "china": found.get("china"),
                 "last": {k: v for k, v in self.state.get("brief", {}).items()},
+                "b30": {k: self.state.get("b30", {}).get(k) for k in ("at", "tone")},
                 "rules": {k: sc[k] for k in ("take_profit_pct", "trail_pct", "stop_loss_pct",
                                              "kr_after_open_minutes", "us_after_open_minutes")}}
 
@@ -3025,10 +3186,52 @@ class Radar:
             alerts.extend(out)
             log(f"바로 알림 {len(out)}건: " + ", ".join(e["title"][:30] for e in out))
 
-    # --- 장 시작 1시간 뒤 점검 알림
+    # --- 세 시장 점검 (30분마다)
+    def brief30_on(self):
+        sc = self.scfg
+        return bool(sc.get("enabled", True) and float(sc.get("brief_every_minutes") or 0) > 0)
+
+    def brief30_mkts(self):
+        return tuple(m for m in ("kr", "us", "cn") if self.scfg.get(m, True))
+
+    def brief30_check(self, ts, now_obj, idx_entries, targets, alerts):
+        """:00 · :30 마다 (세 시장 중 한 곳이라도 열려 있을 때) 국내·미국·중국을 함께 본 점검을 보내요.
+        새로 생긴 정리 검토·진입 검토·위험 종목은 자세한 카드도 같이 붙여요."""
+        if not self.brief30_on():
+            return
+        sc = self.scfg
+        step = int(float(sc["brief_every_minutes"]) * 60)
+        slot = int(ts) // step * step
+        st = self.state.setdefault("b30", {})
+        if st.get("slot") == slot or ts - slot > 10 * 60:
+            return
+        held = {t.get("name") for t in targets if t.get("held")}
+        b = market_brief(idx_entries, now_obj, ts, held, st.get("snap"))
+        mk = self.brief30_mkts()
+        if sc.get("brief_open_only", True) and not any(m in b["open"] for m in mk):
+            # 열린 시장이 없어요. 장 시작 직후 첫 시세가 아직이면 다음 회차(2분 뒤)에 다시 봐요
+            if not any((lambda w: w and w[0] <= ts < w[1])(session_window(BRIEF_MKTS[m][0], ts, BRIEF_MKTS[m][1])) for m in mk):
+                st["slot"] = slot
+            return
+        when = datetime.fromtimestamp(ts, KST).strftime("%H:%M")
+        prev_at = datetime.fromtimestamp(st["at"], KST).strftime("%H:%M") if st.get("at") and ts - st["at"] < 86400 else None
+        nx = next_brief30(ts, float(sc["brief_every_minutes"]), sc.get("brief_open_only", True), mk)
+        out = [embed_market_brief(b, when, now_obj, self.dash, prev_at,
+                                  datetime.fromtimestamp(nx, KST).strftime("%H:%M") if nx else None)]
+        new = b["new"]
+        sent = " ".join(e.get("title", "") for e in alerts)   # 같은 회차에 ⚡ 로 이미 보낸 종목은 카드를 또 붙이지 않아요
+        out += [embed_sell(r) for r in now_obj["sell"] if r["code"] in new["sell"] and f"[{r['name']} ·" not in sent][:2]
+        out += [embed_pick(p) for p in now_obj["buy"] + now_obj["risk"]
+                if p["code"] in new["buy"] + new["risk"] and p.get("mkt") in b["open"] and f"[{p['name']} ·" not in sent][:3]
+        st.update(slot=slot, at=int(ts), snap=b["snap"], tone=b["tone"])
+        alerts.extend(out)
+        log(f"세 시장 점검 알림 {when}: {b['tone']} · 정리 {len(now_obj['sell'])} · 진입 {len(now_obj['buy'])} · 위험 {len(now_obj['risk'])}"
+            f" · 새 카드 {len(out) - 1}")
+
+    # --- 장 시작 1시간 뒤 점검 알림 (30분 점검을 끄면 이걸 써요)
     def brief_check(self, ts, now_obj, idx_entries, alerts):
         sc = self.scfg
-        if not sc.get("enabled", True):
+        if not sc.get("enabled", True) or self.brief30_on():
             return
         bs = self.state.setdefault("brief", {})
         for mkt in ("kr", "us"):
@@ -3312,6 +3515,7 @@ class Radar:
         now_obj = self.now_payload(ts, found, sells)
         self.instant_check(ts, now_obj, alerts)
         self.brief_check(ts, now_obj, idx_entries, alerts)
+        self.brief30_check(ts, now_obj, idx_entries, targets, alerts)
         payload = {"updated_at": datetime.fromtimestamp(max(stamps), KST).isoformat(timespec="seconds") if stamps else "",
                    "source": "네이버 증권",
                    "news": {code: items for code, items in news.items()

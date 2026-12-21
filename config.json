@@ -40,7 +40,9 @@
   "include_etf": false,
   "instant": true,
   "instant_daily_max": 6,
-  "cn": true
+  "cn": true,
+  "brief_every_minutes": 30,
+  "brief_open_only": true
  },
 
  "discover": {
