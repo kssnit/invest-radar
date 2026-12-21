@@ -39,7 +39,8 @@
   "brief_picks": 3,
   "include_etf": false,
   "instant": true,
-  "instant_daily_max": 6
+  "instant_daily_max": 6,
+  "cn": true
  },
 
  "discover": {
@@ -51,6 +52,14 @@
   "dart_all": true,
   "dart_seconds": 60,
   "exclude": []
+ },
+
+ "china": {
+  "enabled": true,
+  "every_minutes": 4,
+  "queries": ["중국 증시", "중국 경제", "중국 부양책", "미중 갈등", "중국 수출 통제", "중국 반도체",
+              "위안화 환율", "항셍지수", "상하이종합지수", "중국 관세", "중국 인민은행", "중국 수혜주"],
+  "show": 8
  },
 
  "dart": {
@@ -111,6 +120,10 @@
    {"name": "다우존스", "symbol": ".DJI", "kind": "world_index", "group": "미국"},
    {"name": "필라델피아 반도체", "symbol": ".SOX", "kind": "world_index", "group": "미국"},
    {"name": "VIX", "symbol": ".VIX", "kind": "world_index", "group": "미국"},
+   {"name": "상해종합", "symbol": ".SSEC", "kind": "world_index", "group": "중국"},
+   {"name": "CSI300", "symbol": ".CSI300", "kind": "world_index", "group": "중국"},
+   {"name": "항셍", "symbol": ".HSI", "kind": "world_index", "group": "중국"},
+   {"name": "위안/원", "symbol": "FX_CNYKRW", "kind": "marketindex", "category": "exchange", "group": "중국"},
    {"name": "달러/원", "symbol": "FX_USDKRW", "kind": "marketindex", "category": "exchange", "group": "환율·원자재"},
    {"name": "WTI 유가", "symbol": "CLcv1", "kind": "marketindex", "category": "energy", "group": "환율·원자재"},
    {"name": "국제 금", "symbol": "GCcv1", "kind": "marketindex", "category": "metals", "group": "환율·원자재"},

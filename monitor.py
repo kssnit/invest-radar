@@ -40,7 +40,7 @@ try:
 except ImportError:  # 윈도우
     fcntl = None
 
-VERSION = "2.9.1-phone"
+VERSION = "2.10.0-phone"
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -93,7 +93,7 @@ DEFAULT_SCHEDULE = {
 ALERT_LEVELS = {"all": {"danger", "good", "info"}, "keywords": {"danger", "good"}, "none": set()}
 
 
-STOCK_TYPES = ("stock", "etf", "us")   # stock: 국내 상장사(DART 공시 확인) / etf: 국내 ETF / us: 미국 주식 (둘 다 시세만)
+STOCK_TYPES = ("stock", "etf", "us", "cn")   # stock: 국내 상장사(DART 공시 확인) / etf: 국내 ETF / us: 미국 주식 / cn: 중국·홍콩 주식 (시세만)
 
 
 def is_dart(c):
@@ -177,12 +177,14 @@ def validate_config(cfg):
         return "dart.companies 가 목록이 아님"
     for c in comps:
         if not isinstance(c, dict) or c.get("type", "stock") not in STOCK_TYPES:
-            return f"종목 항목 오류 (type 은 stock / etf / us): {c}"
+            return f"종목 항목 오류 (type 은 stock / etf / us / cn): {c}"
         code = str(c.get("stock_code", ""))
         if c.get("type", "stock") in ("stock", "etf") and not (len(code) == 6 and code.isalnum()):
             return f"국내 종목코드는 6자리여야 해요: {c}"
         if c.get("type") == "us" and (not code or " " in code):
             return f"미국 주식은 stock_code 에 티커를 적어요 (예: NVDA.O): {c}"
+        if c.get("type") == "cn" and not is_cn(code):
+            return f"중국·홍콩 주식은 stock_code 를 0700.HK · 600519.SS · 300750.SZ 처럼 적어요: {c}"
         if "held" in c and not isinstance(c["held"], bool):
             return f"held 는 true 또는 false 로 적어야 해요: {c}"
         if "buy_price" in c and (isinstance(c["buy_price"], bool) or not isinstance(c["buy_price"], (int, float))
@@ -223,6 +225,14 @@ def validate_config(cfg):
     for k in ("every_minutes", "night_minutes", "per_tick", "max_candidates", "show", "dart_seconds", "dart_slow_seconds"):
         if k in ds and (isinstance(ds[k], bool) or not isinstance(ds[k], (int, float)) or ds[k] <= 0):
             return f"discover.{k} 는 0보다 큰 숫자로 적어요: {ds[k]}"
+    cn = cfg.get("china", {})
+    if not isinstance(cn, dict):
+        return "china 가 { } 가 아님"
+    if "queries" in cn and (not isinstance(cn["queries"], list) or not all(isinstance(q, str) and q.strip() for q in cn["queries"])):
+        return "china.queries 는 검색어 목록이에요 (예: [\"중국 증시\", \"미중 갈등\"])"
+    for k in ("every_minutes", "night_minutes", "per_tick", "show"):
+        if k in cn and (isinstance(cn[k], bool) or not isinstance(cn[k], (int, float)) or cn[k] <= 0):
+            return f"china.{k} 는 0보다 큰 숫자로 적어요: {cn[k]}"
     for ev in cfg.get("events", []):
         try:
             date.fromisoformat(ev["start"])
@@ -889,7 +899,7 @@ DEFAULT_NEWS_BAD = ["급락", "하락", "신저가", "폭락", "소송", "리콜
                     "목표주가 하향", "감원", "해고", "규제", "벌금", "배당 삭감", "하한가", "뚝", "털썩", "휘청", "약세",
                     "곤두박질", "목표가↓", "유상증자", "횡령", "배임", "상장폐지", "거래정지"]
 DEFAULT_MARKET = {"enabled": True, "open_seconds": 120, "closed_minutes": 30, "history_hours": 6,
-                  "news_minutes": 30, "news_types": ["stock", "etf", "us"], "news_alert": "keywords",
+                  "news_minutes": 30, "news_types": ["stock", "etf", "us", "cn"], "news_alert": "keywords",
                   "news_alert_pct": 5, "news_alert_cooldown_hours": 3, "news_alert_daily_max": 4,
                   "intraday_minutes": 15, "upload_seconds": 120, "news_fetch": 30, "indices": []}
 # 종목 발굴: 경제 뉴스 검색어를 돌아가며 받아(한 번에 per_tick 개) 아직 안 산 종목을 찾아요
@@ -899,8 +909,13 @@ DEFAULT_DISCOVER = {"enabled": True, "every_minutes": 2, "night_minutes": 15, "p
                                 "실적 발표 주가", "뉴욕증시 특징주", "미국 주식 급등", "미국 주식 급락"],
                     "dart_all": True, "dart_seconds": 60, "dart_slow_seconds": 600,
                     "max_candidates": 14, "show": 5, "exclude": []}
-# 들어가기/빠지기 점검: 장 시작 뒤 몇 분에 알릴지, 보유 종목 정리 검토 기준
-DEFAULT_SIGNALS = {"enabled": True, "kr": True, "us": True, "kr_after_open_minutes": 60, "us_after_open_minutes": 60,
+# 중국 주요 뉴스: 중국 관련 검색어를 돌아가며 받아(4분마다 하나) 같은 소식은 묶고, 중요한 것만 골라 보여줘요
+DEFAULT_CHINA = {"enabled": True, "every_minutes": 4, "night_minutes": 20, "per_tick": 1, "when": "1d",
+                 "queries": ["중국 증시", "중국 경제", "중국 부양책", "미중 갈등", "중국 수출 통제", "중국 반도체",
+                             "위안화 환율", "항셍지수", "상하이종합지수", "중국 관세", "중국 인민은행", "중국 수혜주"],
+                 "show": 8}
+# 들어가기/빠지기 점검: 장 시작 뒤 몇 분에 알릴지, 보유 종목 정리 검토 기준 (cn: 중국·홍콩 종목의 장중 바로 알림)
+DEFAULT_SIGNALS = {"enabled": True, "kr": True, "us": True, "cn": True, "kr_after_open_minutes": 60, "us_after_open_minutes": 60,
                    "take_profit_pct": 30, "trail_pct": 8, "stop_loss_pct": -10, "ma20_gap_pct": 15, "peak_days": 60,
                    "sell_min": 3, "include_etf": False, "brief_picks": 3, "news_min": 2.5, "chase_pct": 12, "chase_rsi": 75,
                    "instant": True, "instant_after_open_minutes": 10, "instant_buy_score": 45, "instant_risk_score": -40,
@@ -989,7 +1004,7 @@ def poll_quotes(cache, kind, codes, ts):
             rows = {}
         for c, q in zip(part, qc):
             d = rows.get(q)
-            if d is None and kind == "us_stock" and ts - usfail.get(c, 0) > 6 * 3600:
+            if d is None and kind == "us_stock" and not is_cn(c) and ts - usfail.get(c, 0) > 6 * 3600:
                 base = c.split(".")[0]
                 for cand in (base + ".O", base, base + ".N", base + ".K"):
                     if cand == q:
@@ -1136,10 +1151,42 @@ def _us_dst(d):
     return False
 
 
-def session_window(kind, ts):
-    """지금 진행 중이거나 가장 최근의 정규장 [시작, 끝] (epoch). 공휴일은 따지지 않아요."""
+# 중국·홍콩: 네이버 코드 꼬리표 .HK(홍콩) .SS(상하이) .SZ(선전), 지수는 아래 목록
+CN_INDEX = {".SSEC", ".SZSC", ".SZI", ".CSI300", ".HSI", ".HSCE", ".HSTECH", ".STAR50"}
+HK_INDEX = {".HSI", ".HSCE", ".HSTECH"}
+_CN_CODE = re.compile(r"\.(HK|SS|SZ)$")
+
+
+def is_cn(code):
+    code = str(code or "")
+    return code in CN_INDEX or bool(_CN_CODE.search(code))
+
+
+def mkt_of(kind, code=""):
+    """kr / us / cn"""
+    if kind in ("kr_stock", "kr_index"):
+        return "kr"
+    if kind in ("us_stock", "world_index"):
+        return "cn" if is_cn(code) else "us"
+    return ""
+
+
+def cur_of(kind, code=""):
+    if kind == "kr_stock":
+        return "KRW"
+    if is_cn(code):
+        return "HKD" if str(code).endswith(".HK") else "CNY"
+    return "USD"
+
+
+def session_window(kind, ts, code=""):
+    """지금 진행 중이거나 가장 최근의 정규장 [시작, 끝] (epoch). 공휴일은 따지지 않아요.
+    중국 본토 09:30~15:00, 홍콩 09:30~16:00 (현지, 한국보다 1시간 늦어요 · 점심 휴장 포함)"""
     if kind in ("kr_stock", "kr_index"):
         off, hm, length = 9 * 3600, (9, 0), 6.5 * 3600
+    elif kind in ("world_index", "us_stock") and is_cn(code):
+        hk = str(code).endswith(".HK") or code in HK_INDEX
+        off, hm, length = 8 * 3600, (9, 30), (6.5 if hk else 5.5) * 3600
     elif kind in ("world_index", "us_stock"):
         utc = datetime.fromtimestamp(ts, timezone.utc)
         off = (-4 if _us_dst((utc - timedelta(hours=5)).date()) else -5) * 3600
@@ -1173,7 +1220,8 @@ def merged_closes(h, q):
     """일봉 종가에 오늘 시세를 붙이거나(새 날) 바꿔 끼운(같은 날) 날짜·종가 목록."""
     days, closes = list(h.get("d", [])), list(h.get("c", []))
     if q and q.get("price") is not None and q.get("time"):
-        today = _kst_day(q["time"] - 14 * 3600) if q.get("kind") in ("world_index", "us_stock") else _kst_day(q["time"])
+        us_day = q.get("kind") in ("world_index", "us_stock") and not is_cn(q.get("code"))
+        today = _kst_day(q["time"] - 14 * 3600) if us_day else _kst_day(q["time"])
         if days and days[-1] == today:
             closes[-1] = q["price"]
         elif not days or today > days[-1]:
@@ -1343,6 +1391,10 @@ def news_aliases(c):
         for code, ko, en in US_STOCKS:
             if code.split(".")[0] == base:
                 out += ko + en
+    if c.get("type") == "cn":
+        for code, ko, en in CN_STOCKS:
+            if code == c.get("stock_code"):
+                out += ko + en
     out += [str(a) for a in c.get("alias", [])]
     return [a.strip() for a in out if len(a.replace(" ", "")) >= 2]
 
@@ -1374,7 +1426,7 @@ def embed_news_group(corp, held, level, items):
 def news_query(c):
     if c.get("news"):
         return c["news"]
-    return f"{c.get('name')} 주가" if c.get("type") == "us" else str(c.get("name"))
+    return f"{c.get('name')} 주가" if c.get("type") in ("us", "cn") else str(c.get("name"))
 
 
 def embed_news(it):
@@ -1393,7 +1445,7 @@ def market_targets(cfg):
         out.append({"kind": ix.get("kind", "world_index"), "code": ix.get("code") or ix["symbol"], "name": ix["name"],
                     "group": ix.get("group", ""), "category": ix.get("category", "")})
     for c in cfg.get("dart", {}).get("companies", []):
-        kind = "us_stock" if c.get("type") == "us" else "kr_stock"
+        kind = "us_stock" if c.get("type") in ("us", "cn") else "kr_stock"
         out.append({"kind": kind, "code": c["stock_code"], "name": c.get("name"), "held": is_held(c),
                     "type": c.get("type", "stock"), "exchange": c.get("exchange", ""), "news_q": news_query(c),
                     "aliases": news_aliases(c), "news_exclude": list(c.get("news_exclude", []))})
@@ -1421,6 +1473,10 @@ def _money(v, cur):
         return "-"
     if cur == "USD":
         return f"${v:,.2f}"
+    if cur == "HKD":
+        return f"HK${v:,.2f}"
+    if cur == "CNY":
+        return f"{v:,.2f}위안"
     return f"{v:,.0f}" if cur == "KRW" or abs(v) >= 1000 else f"{v:,.2f}"
 
 
@@ -1484,8 +1540,13 @@ def outlook(e, closes, kind, ctx):
         add(-min(24, 12 * len(dz)), "주의 공시", f"최근 이틀 주의 공시 {len(dz)}건: " + _trim(dz[0].get("title", ""), 40))
     if gd:
         add(min(16, 8 * len(gd)), "호재 공시", f"최근 이틀 호재 공시 {len(gd)}건: " + _trim(gd[0].get("title", ""), 40))
-    kr, us = ctx.get("kr"), ctx.get("us")
-    if kind == "kr_stock":
+    kr, us, cn = ctx.get("kr"), ctx.get("us"), ctx.get("cn")
+    if kind == "us_stock" and is_cn(e.get("code")):
+        if cn is not None:
+            add(_clip(cn * 3, -8, 8), "중국 시장 분위기", f"상해종합·항셍 평균 {cn:+.2f}%예요.")
+        if us is not None:
+            add(_clip(us * 1.5, -4, 4), "미국 증시", f"S&P 500·나스닥 평균 {us:+.2f}%예요.")
+    elif kind == "kr_stock":
         if kr is not None:
             add(_clip(kr * 3, -8, 8), "국내 시장 분위기", f"코스피·코스닥 평균 {kr:+.2f}%예요.")
         if us is not None:
@@ -1514,7 +1575,7 @@ def outlook_ctx(indices, news, dart_items):
             continue
         if seen >= since:
             dart.setdefault(x.get("stock_code"), []).append(x)
-    return {"kr": avg(("KOSPI", "KOSDAQ")), "us": avg((".INX", ".IXIC")), "news": news, "dart": dart}
+    return {"kr": avg(("KOSPI", "KOSDAQ")), "us": avg((".INX", ".IXIC")), "cn": avg((".SSEC", ".HSI")), "news": news, "dart": dart}
 
 
 def track_outlooks(cache, stocks, targets, ts):
@@ -1526,7 +1587,7 @@ def track_outlooks(cache, stocks, targets, ts):
         ol, code = e.get("outlook"), e.get("code")
         if not ol or e.get("missing") or code not in kinds:
             continue
-        ses = session_window(kinds[code], ts)
+        ses = session_window(kinds[code], ts, code)
         if not ses or ts < ses[1] + 600:
             continue
         d = _kst_day(ses[0])
@@ -1540,7 +1601,7 @@ def track_outlooks(cache, stocks, targets, ts):
         h = cache.get("h", {}).get(key)
         if not h:
             continue
-        days, closes = merged_closes(h, dict(cache.get("q", {}).get(key) or {}, kind=kinds[r["c"]]))
+        days, closes = merged_closes(h, dict(cache.get("q", {}).get(key) or {}, kind=kinds[r["c"]], code=r["c"]))
         if r["d"] in days:
             i = days.index(r["d"])
             if i + 2 < len(days) and closes[i]:
@@ -1571,7 +1632,7 @@ def market_entry(tgt, cache, ts, ctx=None):
     if tgt["kind"] in ("kr_stock", "us_stock"):
         e["code"] = tgt["code"]
         e["type"] = tgt.get("type", "stock")
-        e["currency"] = "USD" if tgt["kind"] == "us_stock" else "KRW"
+        e["currency"] = cur_of(tgt["kind"], tgt["code"])
     if tgt["kind"] == "us_stock":  # 네이버에서 실제로 찾은 코드 (대시보드 실시간 중계용)
         e["rc"] = tgt.get("rcode") or cache.get("usmap", {}).get(tgt["code"]) or tgt["code"]
     if tgt.get("category"):
@@ -1586,7 +1647,7 @@ def market_entry(tgt, cache, ts, ctx=None):
     for k in ("price", "prev", "chg", "high", "low"):
         e[k] = r(q.get(k))
     e["st"] = q.get("status", "")
-    ses = session_window(tgt["kind"], ts)
+    ses = session_window(tgt["kind"], ts, tgt["code"])
     if ses:
         e["ses"] = ses
     pts = [p for p in (cache.get("i", {}).get(key) or []) if not ses or p[0] >= ses[0] - 600]
@@ -1598,7 +1659,7 @@ def market_entry(tgt, cache, ts, ctx=None):
         e["tm"] = [(pts[i][0] - e["t0"]) // 60 for i in idx]
         e["iv"] = [r(pts[i][1]) for i in idx]
     if h:
-        days, closes = merged_closes(h, dict(q, kind=tgt["kind"]))
+        days, closes = merged_closes(h, dict(q, kind=tgt["kind"], code=tgt["code"]))
         ind = indicators(closes)
         if ind:
             for k in ("ma5", "ma20", "ma60", "macd", "macd_sig", "macd_hist"):
@@ -1836,6 +1897,24 @@ US_STOCKS = [
     ("VST", ["비스트라"], ["Vistra"]), ("LMT", ["록히드마틴"], ["Lockheed Martin"]), ("RTX", ["RTX", "레이시온"], ["Raytheon"]),
     ("NOC", ["노스롭그루먼"], ["Northrop Grumman"]), ("IONQ", ["아이온큐"], ["IonQ"]), ("QBTS", ["디웨이브", "D-Wave"], ["D-Wave"]),
 ]
+# 중국·홍콩 상장 주요 종목 (네이버 코드, 한글 이름들, 영문 이름들). 미국에 ADR로 많이 사는 알리바바·니오·핀둬둬는 미국 쪽에 있어요
+CN_STOCKS = [
+    ("0700.HK", ["텐센트"], ["Tencent"]), ("1810.HK", ["샤오미"], ["Xiaomi"]), ("1211.HK", ["BYD", "비야디"], ["BYD"]),
+    ("300750.SZ", ["CATL", "닝더스다이"], ["CATL"]), ("3690.HK", ["메이투안"], ["Meituan"]),
+    ("600519.SS", ["마오타이", "구이저우마오타이", "귀주모태주"], ["Moutai"]), ("0981.HK", ["SMIC", "중신궈지"], ["SMIC"]),
+    ("1347.HK", ["화훙반도체"], ["Hua Hong"]), ("9888.HK", ["바이두"], ["Baidu"]),
+    ("9618.HK", ["징둥닷컴", "징동닷컴", "징둥", "JD닷컴"], ["JD.com"]), ("2015.HK", ["리오토", "리샹"], ["Li Auto"]),
+    ("9868.HK", ["샤오펑"], ["XPeng"]), ("0175.HK", ["지리자동차", "지리차", "길리자동차"], ["Geely"]),
+    ("0992.HK", ["레노버"], ["Lenovo"]), ("9999.HK", ["넷이즈"], ["NetEase"]), ("1024.HK", ["콰이쇼우"], ["Kuaishou"]),
+    ("9626.HK", ["빌리빌리"], ["Bilibili"]), ("2020.HK", ["안타스포츠"], ["Anta Sports"]), ("9992.HK", ["팝마트"], ["Pop Mart"]),
+    ("9961.HK", ["트립닷컴"], ["Trip.com"]), ("0388.HK", ["홍콩거래소"], ["HKEX"]), ("2318.HK", ["핑안보험", "중국평안"], ["Ping An"]),
+    ("1398.HK", ["공상은행", "중국공상은행"], ["ICBC"]), ("0941.HK", ["차이나모바일"], ["China Mobile"]),
+    ("0883.HK", ["CNOOC", "중국해양석유"], ["CNOOC"]), ("0857.HK", ["페트로차이나"], ["PetroChina"]),
+    ("688256.SS", ["캠브리콘", "캄브리콘"], ["Cambricon"]), ("002415.SZ", ["하이크비전"], ["Hikvision"]),
+    ("000333.SZ", ["메이디그룹"], ["Midea"]), ("6690.HK", ["하이얼"], ["Haier"]), ("2899.HK", ["쯔진광업", "자금광업"], ["Zijin Mining"]),
+    ("2382.HK", ["서니옵티컬"], ["Sunny Optical"]), ("0020.HK", ["센스타임"], ["SenseTime"]), ("9880.HK", ["유비테크"], ["UBTech"]),
+    ("600276.SS", ["헝루이의약", "항서의약"], ["Hengrui"]), ("0285.HK", ["비야디전자", "BYD일렉트로닉"], ["BYD Electronic"]),
+]
 # 뉴스에서 흔히 쓰는 줄임말·옛 이름 → 국내 종목코드
 KR_ALIASES = {
     "네이버": "035420", "NAVER": "035420", "한전": "015760", "한국전력": "015760", "KT": "030200", "KT&G": "033780",
@@ -1931,6 +2010,11 @@ def build_name_index(kr_names, exclude_codes=()):
             continue
         for n in ko + en:
             entries.append((n, code, "us"))
+    for code, ko, en in CN_STOCKS:
+        if code in ex:
+            continue
+        for n in ko + en:
+            entries.append((n, code, "cn"))
     return NameIndex(entries)
 
 
@@ -2023,6 +2107,97 @@ def score_stories(stories, index, mk, ts, exclude=()):
 
 def _fmt_pct(v):
     return f"{v:+.1f}%" if v is not None else "-"
+
+
+# ---------------------------------------------------------------- 중국 주요 뉴스
+# 중국 관련 제목인지: '선전·상해·위안'은 다른 뜻(선전하다·상해 혐의·위안부)이 많아 빼고, 中 은 '中 증시'처럼 쓰일 때만
+_CN_HINT = re.compile(r"중국|美中|미중|韓中|한중|中國|(?:^|[·,'\"‘“(\[])中(?=\s?[가-힣A-Za-z0-9])|"
+                      r"\s中\s?(?=증시|경제|정부|당국|인민|수출|수입|관세|반도체|기업|외교|국방|매체|공산당|부양|소비|부동산|위안|"
+                      r"상무부|외교부|국가|전기차|배터리|AI|희토류|제재|정책|경기|성장|GDP|물가|무역|시장|투자|은행|금리|증권|전인대|군|"
+                      r"정상|주석|총리|시진핑|단체|관광|업체|빅테크|테크)|시진핑|習|베이징|상하이|홍콩|항셍|"
+                      r"위안화|인민은행|인민銀|전인대|양회|한한령|China|Chinese|Beijing|Shanghai|Hong Kong|Xi Jinping|PBOC|\byuan\b",
+                      re.I)
+CN_TOPICS = [
+    ("정책", 3, ["부양", "금리 인하", "금리인하", "지준율", "지급준비율", "유동성", "전인대", "양회", "정치국", "경제공작회의",
+               "3중전회", "국무원", "인민은행", "인민銀", "특별국채", "재정", "소비 진작", "내수", "부동산 대책", "LPR", "보조금"]),
+    ("미중", 3, ["관세", "수출 통제", "수출통제", "수출 규제", "희토류", "제재", "블랙리스트", "엔티티", "화웨이", "대만",
+               "무역 협상", "무역협상", "무역 합의", "무역합의", "무역전쟁", "무역 전쟁", "정상회담", "트럼프", "시진핑", "習",
+               "패권", "견제", "디커플링", "공급망", "美中", "미중"]),
+    ("시장", 2, ["증시", "항셍", "상하이종합", "상해종합", "위안화", "급락", "폭락", "급등", "랠리", "최고치", "최저",
+               "외국인", "자금 유출", "자금 유입"]),
+    ("경제지표", 2, ["GDP", "성장률", "수출 증가", "수출 감소", "수출액", "수출입", "무역흑자", "PMI", "물가", "CPI", "PPI",
+                 "디플레", "부동산", "소매판매", "산업생산", "실업률", "헝다", "비구이위안"]),
+    ("한국 영향", 3, ["한국", "국내", "코스피", "韓", "수혜", "반사이익", "타격", "삼성", "하이닉스", "현대차", "LG", "포스코",
+                  "화장품", "면세", "관광", "유커", "배터리", "2차전지", "철강", "석유화학", "조선", "디스플레이", "한한령", "K-"]),
+]
+
+
+_CN_GENERIC = {"중국", "中", "中國", "미중", "美中", "한중", "韓中", "증시", "경제", "시장", "주가", "상승", "하락", "급등", "급락",
+               "전망", "우려", "기대", "정부", "발표", "강세", "약세", "한국", "국내", "미국", "美", "위안화", "뉴스", "속보", "종합"}
+
+
+_CN_NAMES = re.compile("|".join(re.escape(n) for _, ko, _ in CN_STOCKS for n in ko if len(n) >= 3 or n.isascii())
+                       + r"|알리바바|핀둬둬|화웨이|딥시크|DeepSeek|Huawei|Alibaba|Tencent|Xiaomi")
+
+
+def is_china_news(title):
+    t = str(title or "")
+    return bool(_CN_HINT.search(t) or _CN_NAMES.search(t))
+
+
+def china_rank(stories, index, ts, show=8, name_of=None, held_names=()):
+    """묶인 소식 중 중국 관련만 골라 중요도 순으로. 같은 사건을 다르게 쓴 묶음은 한 번 더 합치고,
+    중요도 = 보도 매체 수 + 주제(정책·미중·시장·지표·한국 영향) + 나온 종목 수, 오래될수록 깎아요.
+    한 곳만 보도했고 주제도 약하면 빼요."""
+    cands = []
+    for st in stories:
+        h, items = st["head"], st["items"]
+        cn_n = sum(1 for it in items[:8] if is_china_news(it.get("title")))
+        if not (is_china_news(h.get("title")) or cn_n >= 2):
+            continue
+        last = h.get("last") or h.get("time") or 0
+        if not last or ts - last > 30 * 3600:
+            continue
+        cands.append({"h": h, "items": list(items), "n": int(h.get("nsrc", 1) or 1), "last": last, "more": 0,
+                      "tok": news_tokens(h.get("title", "")) - _CN_GENERIC})
+    cands.sort(key=lambda c: (-c["n"], -c["last"]))
+    groups = []
+    # 핵심 단어 2개 이상, 짧은 쪽의 1/3 이상 겹치고 18시간 안이면 같은 사건으로 봐요
+    for c in cands:
+        for g in groups:
+            same = c["tok"] & g["tok"]
+            if len(same) >= 2 and len(same) >= min(len(c["tok"]), len(g["tok"])) / 3 and abs(c["last"] - g["last"]) <= 18 * 3600:
+                g["n"] += c["n"]
+                g["more"] += 1
+                g["items"] += c["items"]
+                g["last"] = max(g["last"], c["last"])
+                break
+        else:
+            groups.append(c)
+    out = []
+    for g in groups:
+        h = g["h"]
+        text = " ".join(it.get("title", "") for it in [h] + g["items"][:8])
+        tags, topical = [], 0
+        for tag, w, words in CN_TOPICS:
+            if any(x in text for x in words):
+                tags.append(tag)
+                topical += w
+        if g["n"] < 2 and topical < 5:
+            continue
+        found = []
+        for it in g["items"][:8]:
+            for _, _, nm, code, mkt in index.find(it.get("title", "")):
+                nm = name_of(code, mkt, nm) if name_of else nm
+                if nm not in found:
+                    found.append(nm)
+        age = (ts - g["last"]) / 3600
+        imp = 2 * min(g["n"], 8) + topical + min(3, len(found)) + (1 if h.get("level") in ("good", "danger") else 0)
+        out.append({"title": h.get("title", ""), "url": h.get("url", ""), "source": h.get("source", ""), "time": g["last"],
+                    "n": g["n"], "more": g["more"], "level": h.get("level", "info"), "tags": tags, "names": found[:4],
+                    "held": [nm for nm in found if nm in held_names], "imp": round(imp / (1 + age / 10), 1)})
+    out.sort(key=lambda x: -x["imp"])
+    return out[:show]
 
 
 def classify_pick(e, news, sc):
@@ -2150,7 +2325,7 @@ def review_holding(e, comp, closes, sc, ctx_news, ctx_dart):
 
 
 # ---------------------------------------------------------------- 점검 알림 (장 시작 1시간 뒤)
-BRIEF_LABEL = {"kr": "국내", "us": "미국"}
+BRIEF_LABEL = {"kr": "국내", "us": "미국", "cn": "중국"}
 
 
 def brief_open(mkt, ts):
@@ -2335,7 +2510,7 @@ class Radar:
         self.dash = dashboard_url(repo)
         kkey = os.environ.get("KAKAO_REST_KEY", "").strip()
         self.kakao = Kakao(kkey, os.environ.get("KAKAO_CLIENT_SECRET", "").strip()) if (kkey and not args.dry_run) else None
-        self.next = {"dart": 0.0, "g2b": 0.0, "cfg": 0.0, "market": 0.0, "disc": 0.0, "dall": 0.0}
+        self.next = {"dart": 0.0, "g2b": 0.0, "cfg": 0.0, "market": 0.0, "disc": 0.0, "dall": 0.0, "cn": 0.0}
         self.kr_names = None          # 국내 상장사 이름표 {at, names}
         self.kr_names_fail = 0.0
         self.name_idx = None
@@ -2441,6 +2616,15 @@ class Radar:
         s.update(self.cfg.get("signals", {}))
         return s
 
+    @property
+    def ccfg(self):
+        c = dict(DEFAULT_CHINA)
+        c.update(self.cfg.get("china", {}))
+        return c
+
+    def china_on(self):
+        return bool(self.dcfg.get("enabled", True) and self.ccfg.get("enabled", True))
+
     def held_codes(self):
         return {c["stock_code"] for c in self.cfg.get("dart", {}).get("companies", []) if is_held(c)}
 
@@ -2470,7 +2654,7 @@ class Radar:
     def disc_name(self, code, mkt, fallback):
         if mkt == "kr":
             return ((self.kr_names or {}).get("names") or {}).get(code) or fallback
-        for c, ko, en in US_STOCKS:
+        for c, ko, en in US_STOCKS + CN_STOCKS:
             if c == code:
                 return ko[0]
         return fallback
@@ -2525,11 +2709,16 @@ class Radar:
                 keep.sort(key=lambda x: x.get("time") or x.get("first_seen") or 0, reverse=True)
                 disc["pool"] = {x["id"]: x for x in keep[:900]}
                 scan.update(at=int(ts), new=got, errs=errs)
+        cn_due = due and self.china_on() and ts >= self.next["cn"]
+        if cn_due:
+            self.china_tick(ts, cache, disc, m, busy)
         if dart_due:
             self.dart_all_tick(ts, disc, t)
-        if news_due or dart_due or "cands" not in disc:
+        if news_due or dart_due or cn_due or "cands" not in disc:
             idx = self.name_index(ts)
             keep = list((disc.get("pool") or {}).values())
+            have = {x["id"] for x in keep}
+            keep += [x for x in (disc.get("cnpool") or {}).values() if x["id"] not in have]
             idf = news_idf(x["title"] for x in keep)
             stories = [{"head": story_item(g), "items": g} for g in cluster_news(keep, idf, window=36 * 3600)]
             dstories = []
@@ -2568,6 +2757,9 @@ class Radar:
                 if len(top) >= 10:
                     break
             disc["stories"] = top
+            held_names = {t.get("name") for t in targets if t.get("held")}
+            disc["china"] = china_rank(stories, idx, ts, show=int(self.ccfg.get("show", 8)), name_of=self.disc_name,
+                                       held_names=held_names) if self.china_on() else []
             scan.update(articles=len(keep), stories=len(stories), found=len(scores),
                         kr_names=len(((self.kr_names or {}).get("names") or {})),
                         dart=len(dstories), dart_at=disc.get("dart_at"))
@@ -2583,7 +2775,7 @@ class Radar:
                 continue
             kind = "kr_stock" if c["mkt"] == "kr" else "us_stock"
             e = market_entry({"kind": kind, "code": c["code"], "name": c["name"], "held": False,
-                              "type": "stock" if kind == "kr_stock" else "us"}, cache, ts, ctx2)
+                              "type": {"kr": "stock", "cn": "cn"}.get(c["mkt"], "us")}, cache, ts, ctx2)
             if e.get("missing"):
                 continue
             res = classify_pick(e, c, self.scfg)
@@ -2597,7 +2789,45 @@ class Radar:
                               url=top.get("url", ""), source=top.get("source", ""), n=top.get("n", 1),
                               stories=[{k: s.get(k) for k in ("title", "url", "source", "n", "level", "dart")} for s in c["stories"][:4]],
                               spark=(e.get("dv") or [])[-40:], _e=e))
-        return {"picks": picks, "stories": disc.get("stories", []), "scan": dict(disc.get("scan", {}))}
+        china = {"stories": disc.get("china", []), "scan": dict(disc.get("cn_scan", {}))} if self.china_on() else None
+        return {"picks": picks, "stories": disc.get("stories", []), "scan": dict(disc.get("scan", {})), "china": china}
+
+    def china_tick(self, ts, cache, disc, m, busy):
+        """중국 관련 검색어를 돌아가며 받아 cnpool 에 모아요 (36시간치, 최대 600건)"""
+        c = self.ccfg
+        self.next["cn"] = ts + float(c["every_minutes"] if busy else c["night_minutes"]) * 60
+        cs = disc.setdefault("cn_scan", {})
+        if gnews_blocked(cache, ts):
+            cs["errs"] = [f"구글 뉴스 요청 제한으로 {datetime.fromtimestamp(cache['gnews']['until'], KST):%H:%M}까지 쉬는 중"]
+            return
+        cpool = disc.setdefault("cnpool", {})
+        qs = [q for q in c.get("queries") or [] if q.strip()]
+        if not qs:
+            return
+        k = min(len(qs), max(1, int(c.get("per_tick", 1))))
+        qi = int(disc.get("cqi", 0)) % len(qs)
+        got, errs = 0, []
+        for q in [qs[(qi + j) % len(qs)] for j in range(k)]:
+            try:
+                items = fetch_news(q, limit=100, when=c.get("when", "1d"))
+                gnews_note(cache, ts, None)
+            except Exception as e:  # noqa: BLE001
+                errs.append(f"{q}: {_trim(str(e), 60)}")
+                if gnews_note(cache, ts, e):
+                    break
+                continue
+            for it in items:
+                if it["id"] not in cpool and not news_noise(it["title"]) and is_china_news(it["title"]):
+                    it["level"] = news_level(it["title"], m)
+                    it["first_seen"] = int(ts)
+                    cpool[it["id"]] = it
+                    got += 1
+            time.sleep(0.3)
+        disc["cqi"] = (qi + k) % len(qs)
+        keep = [x for x in cpool.values() if ts - (x.get("time") or x.get("first_seen") or ts) <= 36 * 3600]
+        keep.sort(key=lambda x: x.get("time") or x.get("first_seen") or 0, reverse=True)
+        disc["cnpool"] = {x["id"]: x for x in keep[:600]}
+        cs.update(at=int(ts), new=got, errs=errs, articles=len(disc["cnpool"]), queries=len(qs))
 
     def dart_all_on(self):
         return bool(self.dcfg.get("enabled", True) and self.dcfg.get("dart_all", True) and self.dart_key
@@ -2647,7 +2877,7 @@ class Radar:
 
     def fetch_cands(self, cache, cands, ts, targets):
         """발굴 후보의 시세(5분마다)와 일봉(6시간마다). 사흘 넘게 후보가 아니면 캐시에서 지워요."""
-        for kind, mk in (("kr_stock", "kr"), ("us_stock", "us")):
+        for kind, mk in (("kr_stock", "kr"), ("us_stock", "us"), ("us_stock", "cn")):
             codes = [c["code"] for c in cands if c["mkt"] == mk]
             if codes:
                 poll_quotes(cache, kind, codes, ts)
@@ -2667,7 +2897,7 @@ class Radar:
                 del pts[:-800]
             elif kind == "kr_stock":
                 last = cache["ifetch"].get(key, 0)
-                ses = session_window(kind, ts)
+                ses = session_window(kind, ts, c["code"])
                 need = (q.get("status") == "OPEN" and ts - last >= imin) or (ses and last < ses[1] <= ts) or not last
                 if need and ts - cache["hfail"].get("i:" + key, 0) >= 1800:
                     try:
@@ -2685,7 +2915,7 @@ class Radar:
             if kind == "us_stock":
                 rc = cache.get("usmap", {}).get(c["code"]) or c["code"]
                 tgt["rcode"] = rc
-                tgt["exch"] = cache.get("usx", {}).get(c["code"]) or ("NASDAQ" if rc.endswith(".O") else "NYSE")
+                tgt["exch"] = "" if is_cn(c["code"]) else cache.get("usx", {}).get(c["code"]) or ("NASDAQ" if rc.endswith(".O") else "NYSE")
             try:
                 cache["h"][key] = dict(fetch_daily(tgt), at=ts)
             except Exception as e:  # noqa: BLE001
@@ -2714,7 +2944,7 @@ class Radar:
             h = cache.get("h", {}).get(key)
             if not h:
                 continue
-            _, closes = merged_closes(h, dict(cache.get("q", {}).get(key) or {}, kind=e["kind"]))
+            _, closes = merged_closes(h, dict(cache.get("q", {}).get(key) or {}, kind=e["kind"], code=e["code"]))
             r = review_holding(e, c, closes, sc, ctx.get("news", {}), ctx.get("dart", {}))
             if r:
                 out.append(r)
@@ -2739,7 +2969,7 @@ class Radar:
         for p in picks:
             p.pop("_e", None)
         return {"at": int(ts), "sell": sells, "buy": buy[:show * 2], "watch": watch[:show], "risk": risk[:show], "entries": ents,
-                "stories": found.get("stories", [])[:8], "scan": found.get("scan", {}), "next": nxt,
+                "stories": found.get("stories", [])[:8], "scan": found.get("scan", {}), "next": nxt, "china": found.get("china"),
                 "last": {k: v for k, v in self.state.get("brief", {}).items()},
                 "rules": {k: sc[k] for k in ("take_profit_pct", "trail_pct", "stop_loss_pct",
                                              "kr_after_open_minutes", "us_after_open_minutes")}}
@@ -2767,13 +2997,13 @@ class Radar:
             return
         after = float(sc.get("instant_after_open_minutes", 10)) * 60
 
-        def live(kind, st):
-            ses = session_window(kind, ts)
+        def live(kind, st, code):
+            ses = session_window(kind, ts, code)
             return st == "OPEN" and ses and ses[0] + after <= ts <= ses[1]
         out = []
         for r in now_obj["sell"]:
-            mkt = "kr" if r.get("kind") == "kr_stock" else "us"
-            if sc.get(mkt, True) and live(r.get("kind"), r.get("st")) and self.sell_repeat_ok(r, ts):
+            mkt = mkt_of(r.get("kind"), r.get("code"))
+            if sc.get(mkt, True) and live(r.get("kind"), r.get("st"), r.get("code")) and self.sell_repeat_ok(r, ts):
                 out.append(embed_sell(r, instant=True))
         log_ = self.state.setdefault("instant", {})
         for k in [k for k, v in log_.items() if ts - v > 2 * 86400]:
@@ -2783,7 +3013,7 @@ class Radar:
         for p in now_obj["buy"] + now_obj["risk"]:
             if room <= 0:
                 break
-            if not p.get("strong") or not sc.get(p.get("mkt"), True) or not live(p.get("kind"), p.get("st")):
+            if not p.get("strong") or not sc.get(p.get("mkt"), True) or not live(p.get("kind"), p.get("st"), p.get("code")):
                 continue
             key = f"{p['code']}:{p['verdict']}"
             if ts - log_.get(key, 0) < 86400:
@@ -2813,8 +3043,7 @@ class Radar:
             if not any(e.get("st") == "OPEN" for e in ix):
                 continue  # 휴장일
             bs[mkt] = op
-            kinds = ("kr_stock",) if mkt == "kr" else ("us_stock",)
-            sells = [r for r in now_obj["sell"] if r.get("kind") in kinds and self.sell_repeat_ok(r, ts)]
+            sells = [r for r in now_obj["sell"] if mkt_of(r.get("kind"), r.get("code")) == mkt and self.sell_repeat_ok(r, ts)]
             n = int(sc.get("brief_picks", 3))
             buys = [p for p in now_obj["buy"] if p.get("mkt") == mkt][:n]
             risks = [p for p in now_obj["risk"] if p.get("mkt") == mkt][:n]
@@ -2832,7 +3061,8 @@ class Radar:
         if not m.get("enabled", True):
             self.market_text = None
             return update_status(self.state, "market", None, "꺼짐 (config.json)", alerts)
-        disc_due = self.dcfg.get("enabled", True) and (ts >= self.next["disc"] or (self.dart_all_on() and ts >= self.next["dall"]))
+        disc_due = self.dcfg.get("enabled", True) and (ts >= self.next["disc"] or (self.dart_all_on() and ts >= self.next["dall"])
+                                                       or (self.china_on() and ts >= self.next["cn"]))
         if ts < self.next["market"] and not disc_due:
             return False
         cache = self.mcache
@@ -2981,7 +3211,7 @@ class Radar:
                     continue
                 if t["kind"] == "us_stock":
                     rc = qcode(t)
-                    t["exch"] = usx.get(t["code"]) or t.get("exchange") or ("NASDAQ" if rc.endswith(".O") else "NYSE")
+                    t["exch"] = "" if is_cn(t["code"]) else usx.get(t["code"]) or t.get("exchange") or ("NASDAQ" if rc.endswith(".O") else "NYSE")
                 try:
                     cache["h"][key] = dict(fetch_daily(t), at=ts)
                 except Exception as e:  # noqa: BLE001
@@ -3020,7 +3250,7 @@ class Radar:
                     log(f"뉴스 못 받음 ({t['name']}): {e}")
                     continue
                 items = [it for it in items if not news_noise(it["title"])]
-                if t.get("type") in ("stock", "us") and t.get("aliases"):
+                if t.get("type") in ("stock", "us", "cn") and t.get("aliases"):
                     # 종목 이름이 제목에 없는 기사(업종 기사·광고·다른 회사 기사)는 빼요
                     items = [it for it in items if news_mentions(it["title"], t["aliases"], t.get("news_exclude", []))]
                 drop = t.get("aliases", [])
@@ -3421,6 +3651,8 @@ class Radar:
                 nxt = min(nxt, self.next["disc"])
                 if self.dart_all_on():
                     nxt = min(nxt, self.next["dall"])
+                if self.china_on():
+                    nxt = min(nxt, self.next["cn"])
         if self.gh:
             up = self.last_alive_upload + self.sched["alive_minutes"] * 60
             if self.saved_data_text != self.uploaded_data_text:

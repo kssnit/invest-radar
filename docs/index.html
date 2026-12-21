@@ -238,6 +238,17 @@
   .olf .t { color: var(--ink); font-weight: 650; margin-right: 6px; }
   .olrec { margin-top: 8px; font-size: 12.5px; color: var(--ink-3); }
   .tag.news { background: rgba(110, 168, 255, .14); color: var(--accent-2); }
+  .tag.cn { background: rgba(222, 41, 16, .16); color: #ff8f80; }
+  .ctag { display: inline-block; font-size: 11px; font-weight: 650; padding: 1px 6px; border-radius: 5px; margin-right: 5px; vertical-align: 1px;
+    background: var(--panel-2); color: var(--ink-2); white-space: nowrap; }
+  .ctag.pol { background: rgba(255, 196, 0, .14); color: #ffd25e; } .ctag.geo { background: rgba(255, 91, 104, .14); color: #ff9aa2; }
+  .ctag.mkt { background: rgba(110, 168, 255, .14); color: var(--accent-2); } .ctag.eco { background: rgba(138, 155, 184, .16); color: #b9c7df; }
+  .ctag.kor { background: rgba(52, 199, 123, .14); color: var(--good); }
+  .row1 .ctag { margin-right: 0; }
+  .cnmood { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 0 0 10px; font-size: 13px; color: var(--ink-2); }
+  .cnmood .nw b { margin-right: 6px; font-weight: 650; color: var(--ink-1, var(--ink)); }
+  .cnmood .phase-t { font-size: 11.5px; font-weight: 700; color: var(--ink-3); border: 1px solid var(--line-2); border-radius: 999px; padding: 1px 8px; }
+  .nsec.china > h2 .ico { margin-right: 2px; }
   .c-wait { color: var(--ink-3); font-size: 13px; padding: 14px 0; text-align: center; border: 1px dashed var(--line); border-radius: var(--r); }
 
   /* 소식 */
@@ -640,9 +651,23 @@
     if (v == null || isNaN(v)) return "-";
     return Number(v).toLocaleString("ko-KR", { minimumFractionDigits: d, maximumFractionDigits: d });
   }
-  function fmtP(e, v) { return (e.currency === "USD" ? "$" : "") + fmt(v, digits(e)); }   // 가격 (달러면 $ 붙임)
+  function fmtP(e, v) {   // 가격 (달러 $ · 홍콩달러 HK$ · 위안)
+    return e.currency === "USD" ? "$" + fmt(v, digits(e)) : e.currency === "HKD" ? "HK$" + fmt(v, digits(e)) :
+      e.currency === "CNY" ? fmt(v, digits(e)) + "위안" : fmt(v, digits(e));
+  }
+  // 중국·홍콩 코드: 0700.HK · 600519.SS · 300750.SZ, 지수 .SSEC · .CSI300 · .HSI …
+  var CN_IDX = { ".SSEC": 1, ".SZSC": 1, ".SZI": 1, ".CSI300": 1, ".HSI": 2, ".HSCE": 2, ".HSTECH": 2, ".STAR50": 1 };
+  function isCnCode(c) { c = String(c || ""); return !!CN_IDX[c] || /\.(HK|SS|SZ)$/.test(c); }
+  function isHkCode(c) { c = String(c || ""); return CN_IDX[c] === 2 || /\.HK$/.test(c); }
+  function mktOfEntry(e) {
+    if (!e) return "";
+    if (e.kind === "kr_stock" || e.kind === "kr_index") return "kr";
+    if (e.kind === "us_stock" || e.kind === "world_index") return isCnCode(e.code || e.symbol) ? "cn" : "us";
+    return marketOf(e.group);
+  }
+  function mktWord(m) { return m === "us" ? "미국" : m === "cn" ? "중국" : "국내"; }
   function shortCode(c) { return String(c || "").replace(/\.[A-Z]$/, ""); }            // NVDA.O → NVDA
-  var TYPE_TAG = { etf: "ETF", us: "미국" };
+  var TYPE_TAG = { etf: "ETF", us: "미국", cn: "중국" };
   function dirOf(v) { return v > 0 ? "up" : v < 0 ? "down" : "flat"; }
   function chgHTML(e, withAbs) {
     if (e.chg == null) return '<span class="flat">-</span>';
@@ -661,7 +686,8 @@
   function entries() { return MARKET ? (MARKET.indices || []).concat(MARKET.stocks || [], (MARKET.now && MARKET.now.entries) || []) : []; }
   function bySym(sym) { var all = entries(); for (var i = 0; i < all.length; i++) if (all[i].symbol === sym) return all[i]; return null; }
   // 자주 쓰는 지수 (네이버 코드 · 예전 코드)
-  var SYM = { ks: ["KOSPI", "^KS11"], kq: ["KOSDAQ", "^KQ11"], sp: [".INX", "^GSPC"], nq: [".IXIC", "^IXIC"], sox: [".SOX", "^SOX"], fx: ["FX_USDKRW", "KRW=X"] };
+  var SYM = { ks: ["KOSPI", "^KS11"], kq: ["KOSDAQ", "^KQ11"], sp: [".INX", "^GSPC"], nq: [".IXIC", "^IXIC"], sox: [".SOX", "^SOX"], fx: ["FX_USDKRW", "KRW=X"],
+    ss: [".SSEC"], cs: [".CSI300"], hs: [".HSI"], cny: ["FX_CNYKRW"] };
   function pick1(key) { var l = SYM[key]; for (var i = 0; i < l.length; i++) { var e = bySym(l[i]); if (e && !e.missing) return e; } return null; }
   function stockByCode(code) { var s = (MARKET && MARKET.stocks) || []; for (var i = 0; i < s.length; i++) if (s[i].code === code) return s[i]; return null; }
   function isOpen(e) {
@@ -792,8 +818,9 @@
     b.className = "live" + (on || pon ? " on" : "");
     b.textContent = parts.length ? "실시간 · " + parts.join(" · ") + (last ? " · " + hms(last) : "") + (!on && !pon ? " (봇 시세로 보여줘요)" : "") : "";
     var sl = $("sheetLive"), e = bySym(ui.sel), us = e && (e.kind === "us_stock" || e.kind === "world_index" || e.kind === "marketindex");
-    var ms = us ? proxyMs() : krLiveMs();
-    if (sl) sl.textContent = e && e._live && (us ? pon : on) ? "실시간 · " + (ms >= 15000 ? "장 밖이라 " + secWord(ms).replace(/\(장 밖\)/, "") + "마다" : Math.round(ms / 1000) + "초마다 갱신") + (us ? " (중계 서버)" : "") :
+    var ms = us ? proxyMs() : krLiveMs(), shut = e && (e.code || e.kind === "kr_index" || e.kind === "world_index") && e.ses && !isOpen(e);
+    if (sl) sl.textContent = e && e._live && (us ? pon : on) ? (shut ? "장이 닫혀 있어요 · 마지막 값 · 장이 열리면 2초마다 바뀌어요" :
+      "실시간 · " + (ms >= 15000 ? "장 밖이라 " + secWord(ms).replace(/\(장 밖\)/, "") + "마다" : Math.round(ms / 1000) + "초마다 갱신") + (us ? " (중계 서버)" : "")) :
       us ? "해외·환율은 봇이 2분마다 올린 값이에요 (최대 몇 분 늦을 수 있어요)" : "";
   }
 
@@ -1089,6 +1116,8 @@
 
   // ---------- 아이콘
   var ICONS = {
+    cn: '<rect width="24" height="24" fill="#de2910"/><path d="M7 3.6l1.15 3.4h3.6l-2.9 2.1 1.1 3.4L7 10.4l-2.95 2.1 1.1-3.4-2.9-2.1h3.6z" fill="#ffde00"/>' +
+      '<g fill="#ffde00"><circle cx="13.6" cy="3.8" r=".9"/><circle cx="15.8" cy="6.3" r=".9"/><circle cx="15.8" cy="9.6" r=".9"/><circle cx="13.6" cy="12" r=".9"/></g>',
     kr: '<rect width="24" height="24" fill="#fff"/><path d="M3 12A4.5 4.5 0 0 1 12 12A4.5 4.5 0 0 0 21 12A9 9 0 0 0 3 12Z" fill="#cd2e3a"/><path d="M3 12A4.5 4.5 0 0 1 12 12A4.5 4.5 0 0 0 21 12A9 9 0 0 1 3 12Z" fill="#0047a0"/>',
     us: '<rect width="24" height="24" fill="#fff"/>' + [0, 2, 4, 6, 8, 10, 12].map(function (i) { return '<rect y="' + (i * 24 / 13).toFixed(2) + '" width="24" height="' + (24 / 13).toFixed(2) + '" fill="#b22234"/>'; }).join("") +
       '<rect width="11" height="12.9" fill="#3c3b6e"/><g fill="#fff"><circle cx="3" cy="3.2" r=".9"/><circle cx="7" cy="3.2" r=".9"/><circle cx="5" cy="6.4" r=".9"/><circle cx="3" cy="9.6" r=".9"/><circle cx="7" cy="9.6" r=".9"/></g>',
@@ -1102,13 +1131,15 @@
     globe: '<rect width="24" height="24" fill="#1b3a66"/><g fill="none" stroke="#9cc3ff" stroke-width="1.3"><circle cx="12" cy="12" r="7"/><path d="M5 12h14M12 5c-2.5 2-2.5 12 0 14M12 5c2.5 2 2.5 12 0 14"/></g>'
   };
   var ICON_OF = { KOSPI: "kr", KOSDAQ: "kr", KPI200: "kr", "^KS11": "kr", "^KQ11": "kr", ".INX": "us", ".IXIC": "us", ".DJI": "us", "^GSPC": "us", "^IXIC": "us", "^DJI": "us",
+    ".SSEC": "cn", ".CSI300": "cn", ".SZSC": "cn", ".HSI": "cn", ".HSCE": "cn", ".HSTECH": "cn",
     ".SOX": "chip", "^SOX": "chip", ".VIX": "vix", "^VIX": "vix", FX_USDKRW: "usd", "KRW=X": "usd", CLcv1: "oil", "CL=F": "oil", GCcv1: "gold", "GC=F": "gold", "US10YT=RR": "bond", "^TNX": "bond" };
   function iconKey(e) {
     if (e.icon && ICONS[e.icon]) return e.icon;
     if (ICON_OF[e.symbol]) return ICON_OF[e.symbol];
     if (/^FX_/.test(e.symbol || "")) return "fx";
     if (e.kind === "kr_index") return "kr";
-    return e.group === "미국" ? "us" : "globe";
+    if (isCnCode(e.code || e.symbol)) return "cn";
+    return e.group === "미국" ? "us" : e.group === "중국" ? "cn" : "globe";
   }
   function iconHTML(key, cls) { return '<span class="ico' + (cls ? " " + cls : "") + '" aria-hidden="true"><svg viewBox="0 0 24 24">' + (ICONS[key] || ICONS.globe) + "</svg></span>"; }
 
@@ -1118,7 +1149,36 @@
     "2027-09-06": 1, "2027-11-25": 1, "2027-12-24": 1 };
   var US_EARLY = { "2026-11-27": 1, "2026-12-24": 1, "2027-11-26": 1 };
   var KR_HOLI = { "2026-12-25": 1, "2026-12-31": 1, "2027-01-01": 1 };
-  var PH = { pre: ["프리마켓", "ext"], regular: ["정규장", "regular"], after: ["애프터마켓", "ext"], day: ["데이마켓", "ext"], closed: ["장 마감", ""], holiday: ["휴장", "holiday"] };
+  var PH = { pre: ["프리마켓", "ext"], regular: ["정규장", "regular"], after: ["애프터마켓", "ext"], day: ["데이마켓", "ext"], closed: ["장 마감", ""], holiday: ["휴장", "holiday"],
+    lunch: ["점심 휴장", "ext"] };
+  // 중국 본토(상하이·선전) 09:30~11:30, 13:00~15:00 · 홍콩 09:30~12:00, 13:00~16:00 (현지 시각, 한국보다 1시간 늦어요)
+  var CN_HOLI = { "2027-01-01": 1 }, HK_HOLI = { "2026-12-25": 1, "2027-01-01": 1 };
+  function cnPhase(ms, hk) {
+    var p = zParts(ms, "Asia/Shanghai");
+    if (p.wd < 1 || p.wd > 5) return "closed";
+    if ((hk ? HK_HOLI : CN_HOLI)[p.ds]) return "holiday";
+    var am = hk ? 720 : 690, close = hk ? 960 : 900;
+    if (p.mins >= 555 && p.mins < 570) return "pre";        // 09:15~09:30 동시호가
+    if (p.mins >= 570 && p.mins < am) return "regular";
+    if (p.mins >= am && p.mins < 780) return "lunch";
+    if (p.mins >= 780 && p.mins < close) return "regular";
+    return "closed";
+  }
+  // 봇이 미국 장 시간으로 적어 보낸 옛 버전이어도, 중국·홍콩 종목은 화면에서 장 시간을 다시 계산해요
+  function cnSes(code) {
+    var hk = isHkCode(code), now = Date.now();
+    for (var back = 0; back < 7; back++) {
+      var p = zParts(now - back * 86400000, "Asia/Shanghai");
+      if (p.wd < 1 || p.wd > 5) continue;
+      var st = Date.parse(p.ds + "T09:30:00+08:00");
+      if (st > now) continue;
+      return [st / 1000, st / 1000 + (hk ? 6.5 : 5.5) * 3600];
+    }
+    return null;
+  }
+  function fixSes() {
+    entries().forEach(function (e) { if ((e.kind === "world_index" || e.kind === "us_stock") && isCnCode(e.code || e.symbol)) { var w = cnSes(e.code || e.symbol); if (w) e.ses = w; } });
+  }
   var fmtCache = {};
   function zParts(ms, tz) {
     var f = fmtCache[tz] || (fmtCache[tz] = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short", hourCycle: "h23" }));
@@ -1148,14 +1208,14 @@
     return "closed";
   }
   function phaseNow(market, e) {
-    var now = Date.now(), ph = market === "us" ? usPhase(now) : krPhase(now);
+    var now = Date.now(), ph = market === "us" ? usPhase(now) : market === "cn" ? cnPhase(now, e && isHkCode(e.code || e.symbol)) : krPhase(now);
     // 정규장 시간인데 지수가 40분 넘게 안 움직였으면 휴장으로 봐요 (임시 휴장 대비)
     var fresh = MARKET && MARKET.updated_at && now - Date.parse(MARKET.updated_at) < 15 * 60000;   // 시세 파일이 최신일 때만 판단
     if (ph === "regular" && fresh && e && e.time && e.ses && now / 1000 - e.ses[0] > 1200 && now / 1000 - e.time > 2400) ph = "holiday";
     return ph;
   }
   function nextChange(market) {
-    var fn = market === "us" ? usPhase : krPhase, now = Date.now(), cur = fn(now);
+    var fn = market === "us" ? usPhase : market === "cn" ? function (t) { return cnPhase(t, false); } : krPhase, now = Date.now(), cur = fn(now);
     var t = Math.ceil(now / 300000) * 300000;
     for (var i = 0; i < 12 * 24 * 4; i++, t += 300000) { var ph = fn(t); if (ph !== cur) return { ph: ph, t: t }; }
     return null;
@@ -1174,7 +1234,7 @@
     return n.ph === "closed" ? '<span class="nw"><b>' + dayWord + when + "</b> 마감</span> · <span class=\"nw\">" + dur(n.t - Date.now()) + " 남음</span>"
                              : '<span class="nw"><b>' + dayWord + when + "</b> " + label + " 시작</span> · <span class=\"nw\">" + dur(n.t - Date.now()) + " 후</span>";
   }
-  function marketOf(group) { return group === "국내" ? "kr" : group === "미국" ? "us" : ""; }
+  function marketOf(group) { return group === "국내" ? "kr" : group === "미국" ? "us" : group === "중국" ? "cn" : ""; }
 
   function renderSessions() {
     $("msrc").textContent = (MARKET && MARKET.updated_at ? "시세 " + hhmm(Date.parse(MARKET.updated_at)) + " 기준 · " + (MARKET.source || "네이버 증권") + " · " : "") +
@@ -1194,7 +1254,7 @@
     ix.forEach(function (e) { var g = e.group || "기타"; if (!by[g]) { by[g] = []; groups.push(g); } by[g].push(e); });
     $("strip").innerHTML = groups.map(function (g) {
       var mk = marketOf(g), lead = by[g][0];
-      var gicon = mk === "kr" ? "kr" : mk === "us" ? "us" : g.indexOf("환율") >= 0 ? "usd" : iconKey(lead);
+      var gicon = mk === "kr" ? "kr" : mk === "us" ? "us" : mk === "cn" ? "cn" : g.indexOf("환율") >= 0 ? "usd" : iconKey(lead);
       var head = '<div class="mhead"><div class="gname">' + iconHTML(gicon) + esc(g) + "</div>";
       if (mk) head += phaseChip(phaseNow(mk, lead)) + '<div class="next">' + nextText(mk) + "</div>";
       else head += '<div class="next">평일 거의 24시간 거래</div>';
@@ -1238,13 +1298,13 @@
       return;
     }
     var d = digits(e);
-    $("chName").innerHTML = (e.kind === "us_stock" ? iconHTML("us", "lg") : e.code ? "" : iconHTML(iconKey(e), "lg")) + "<span>" + esc(e.name + (e.code ? " · " + shortCode(e.code) : "")) + "</span>";
+    $("chName").innerHTML = (e.kind === "us_stock" ? iconHTML(isCnCode(e.code) ? "cn" : "us", "lg") : e.code ? "" : iconHTML(iconKey(e), "lg")) + "<span>" + esc(e.name + (e.code ? " · " + shortCode(e.code) : "")) + "</span>";
     $("chPrice").textContent = fmtP(e, e.price);
     var fc = flashCls("ch:" + e.symbol, e.price);
     if (fc) { var cp = $("chPrice"); cp.classList.remove("fl-up", "fl-dn"); void cp.offsetWidth; cp.classList.add(fc.trim()); }
     $("chChg").innerHTML = chgHTML(e);
-    var mk = e.kind === "us_stock" ? "us" : e.code ? "kr" : marketOf(e.group), w = mk ? (PH[phaseNow(mk, e)] || PH.closed)[0] : "";
-    $("chSub").textContent = [e.group || (e.code ? (e.held === false ? "미보유 " : "보유 ") + (e.type === "us" ? "미국 주식" : e.type === "etf" ? "ETF" : "종목") : ""), w,
+    var mk = mktOfEntry(e), w = mk ? (PH[phaseNow(mk, e)] || PH.closed)[0] : "";
+    $("chSub").textContent = [e.group || (e.code ? (e.held === false ? "미보유 " : "보유 ") + (mk === "us" ? "미국 주식" : mk === "cn" ? "중국 주식" : e.type === "etf" ? "ETF" : "종목") : ""), w,
       e.time ? hhmm(e.time * 1000) + " 기준" : ""].filter(Boolean).join(" · ");
     drawChart($("chart"), e, ui.range);
     var pos = e.hi52 != null && e.lo52 != null && e.hi52 > e.lo52 ? Math.max(0, Math.min(100, (e.price - e.lo52) / (e.hi52 - e.lo52) * 100)) : null;
@@ -1277,6 +1337,9 @@
     if (kr.length) li.push([iconHTML("kr", "sm") + "국내", kr.join(", ")]);
     var us = [q("sp", "S&P"), q("nq", "나스닥"), q("sox", "반도체")].filter(Boolean);
     if (us.length) li.push([iconHTML("us", "sm") + "미국", us.join(", ")]);
+    var cnq = [q("ss", "상해"), q("hs", "항셍")].filter(Boolean), CNN = ((nowObj() || {}).china || {}).stories || [];
+    if (cnq.length || CNN.length) li.push([iconHTML("cn", "sm") + "중국", (cnq.length ? cnq.join(", ") : "") +
+      (CNN.length ? (cnq.length ? "<br>" : "") + "주요 뉴스 <b>" + CNN.length + "건</b>" + (CNN[0] ? " · " + esc(String(CNN[0].title).slice(0, 34)) + (String(CNN[0].title).length > 34 ? "…" : "") : "") : "")]);
     var fx = pick1("fx");
     if (fx && !fx.missing) li.push([iconHTML("usd", "sm") + "환율", "달러/원 <b class=\"num\">" + fmt(fx.price, 2) + "</b> " + chgHTML(fx)]);
     var mine = ((MARKET && MARKET.stocks) || []).filter(function (s) { return !s.missing && s.held !== false && s.pct != null; });
@@ -1537,7 +1600,7 @@
 
   // ---------- 소식
   function renderFeedSegs() {
-    $("kindSeg").innerHTML = [["all", "전체"], ["danger", "주의"], ["good", "호재"], ["dart", "공시"], ["news", "뉴스"], ["g2b", "입찰"]].map(function (k) {
+    $("kindSeg").innerHTML = [["all", "전체"], ["danger", "주의"], ["good", "호재"], ["dart", "공시"], ["news", "뉴스"], ["cn", "중국"], ["g2b", "입찰"]].map(function (k) {
       return '<button type="button" data-kind="' + k[0] + '" aria-pressed="' + (ui.kind === k[0]) + '">' + k[1] + "</button>";
     }).join("");
     $("feedHoldSeg").innerHTML = [["", "모든 종목"], ["held", "보유"], ["unheld", "미보유"]].map(function (k) {
@@ -1566,7 +1629,11 @@
         nws.push(it);
       });
     });
-    return dart.concat(g2b, nws).sort(function (a, b) {
+    var cn = ((((MARKET && MARKET.now) || {}).china || {}).stories || []).map(function (x, i) {
+      var iso = x.time ? new Date(x.time * 1000).toISOString() : "";
+      return Object.assign({}, x, { _type: "cn", id: "cn" + i + (x.url || ""), first_seen: iso, date: iso, nsrc: x.n });
+    });
+    return dart.concat(g2b, nws, cn).sort(function (a, b) {
       var ka = (a.first_seen || "") + "|" + (a.date || a.opened_at || "") + "|" + a.id, kb = (b.first_seen || "") + "|" + (b.date || b.opened_at || "") + "|" + b.id;
       return ka < kb ? 1 : ka > kb ? -1 : 0;
     });
@@ -1578,7 +1645,7 @@
   function renderFeed() {
     var list = feedItems().filter(function (it) {
       if (ui.kind === "danger" || ui.kind === "good") { if (it.level !== ui.kind) return false; }
-      else if (ui.kind === "dart" || ui.kind === "g2b" || ui.kind === "news") { if (it._type !== ui.kind) return false; }
+      else if (ui.kind === "dart" || ui.kind === "g2b" || ui.kind === "news" || ui.kind === "cn") { if (it._type !== ui.kind) return false; }
       if (ui.corp && it.stock_code !== ui.corp && (it.codes || []).indexOf(ui.corp) < 0) return false;
       if (ui.fhold) {
         var want = ui.fhold === "held";
@@ -1596,6 +1663,13 @@
         head = '<span class="tag ' + lv[0] + '">' + lv[1] + '</span><span class="corp">' + esc(it.corp) + "</span>" +
           (h === true ? '<span class="tag held">보유</span>' : h === false ? '<span class="tag unheld">미보유</span>' : "");
         meta = esc(it.date) + (it.filer ? " · 제출 " + esc(it.filer) : "");
+      } else if (it._type === "cn") {
+        var lvc = { danger: ["warn", "주의"], good: ["good", "호재"] }[it.level];
+        head = '<span class="tag cn">중국</span>' + (lvc ? '<span class="tag ' + lvc[0] + '">' + lvc[1] + "</span>" : "") +
+          (it.tags || []).map(function (t) { return '<span class="ctag ' + (CN_TAG_CLS[t] || "") + '">' + esc(t) + "</span>"; }).join("") +
+          ((it.names || []).length ? '<span class="corp">' + esc(it.names.join(" · ")) + "</span>" : "");
+        meta = esc(it.source || "") + (it.time ? " · " + esc(ago(it.time * 1000)) + " 기사" : "") +
+          (it.n > 1 ? ' · <span class="dup">같은 소식 ' + it.n + "곳 보도</span>" : "") + (it.more ? " · 비슷한 소식 " + it.more + "건 더 묶음" : "");
       } else if (it._type === "news") {
         var lvn = { danger: ["warn", "주의"], good: ["good", "호재"] }[it.level];
         var hn = heldOf(it);
@@ -1610,9 +1684,9 @@
           (it.matched && it.matched.length ? " · 키워드 " + esc(it.matched.join(", ")) : "");
       }
       if (isNew(it)) head += '<span class="tag new">NEW</span>';
-      var seen = it.first_seen && it._type !== "news" ? " · 발견 " + esc(ago(it.first_seen)) : "";
+      var seen = it.first_seen && it._type !== "news" && it._type !== "cn" ? " · 발견 " + esc(ago(it.first_seen)) : "";
       var inner = '<div class="row1">' + head + '</div><div class="title">' + esc(it.title) + '</div><div class="meta num">' + meta + seen + "</div>";
-      var cls = "item " + (it._type === "g2b" ? "g2b" : it._type === "news" && it.level === "info" ? "g2b" : (it.level || ""));
+      var cls = "item " + (it._type === "g2b" ? "g2b" : (it._type === "news" || it._type === "cn") && it.level === "info" ? "g2b" : (it.level || ""));
       return link ? '<a class="' + cls + '" href="' + esc(link) + '" target="_blank" rel="noopener">' + inner + "</a>" : '<div class="' + cls + '">' + inner + "</div>";
     }).join("");
   }
@@ -1696,7 +1770,7 @@
       (r.dd < 0 ? '<span class="gain">고점 대비 ' + fmt(r.dd, 1) + "%</span>" : "");
     return '<article class="pick sell"' + (sym ? ' data-sym="' + esc(sym) + '" tabindex="0" title="눌러서 그래프와 이유 보기"' : "") + ">" +
       '<div class="p-top">' + (unseen(r, "sell") ? '<span class="newdot" title="아직 안 본 종목"></span>' : "") + '<span class="vtag sell">' + esc(r.word) + '</span><span class="p-name">' + esc(r.name) + '</span><span class="tag held">보유</span>' +
-      (r.kind === "us_stock" ? '<span class="tag">미국</span>' : "") + "</div>" +
+      (r.kind === "us_stock" ? '<span class="tag">' + (isCnCode(r.code) ? "중국" : "미국") + "</span>" : "") + "</div>" +
       '<div class="p-price"><b class="num' + flashCls("ps:" + r.code, r.price) + '">' + fmtP(e, r.price) + "</b>" + pctHTML(r) + extra + "</div>" +
       '<div class="two"><div class="side-box s"><h4>지금 팔면</h4><p>' + esc(String(r.lead || "").replace(/^지금 팔면\s*/, "")) + "</p>" + reasonsHTML(r.sell, "s", 3, 3) + "</div>" +
       '<div class="side-box h"><h4>계속 들고 가면</h4><p>' + esc(String(r.hold_lead || "").replace(/^하지만\s*/, "")) + "</p>" + reasonsHTML(r.hold, "h", 1, 4) + "</div></div>" +
@@ -1714,7 +1788,7 @@
     var con = p.cons && p.cons.length ? '<div class="wbox con"><h4>' + (p.verdict === "risk" ? "피할 이유" : "조심할 점") + "</h4>" + reasonsHTML(p.cons, "con", 2, 3) + "</div>" : "";
     return '<article class="pick ' + esc(p.verdict) + '"' + (has ? ' data-sym="' + esc(p.code) + '" tabindex="0" title="눌러서 그래프와 이유 보기"' : "") + ">" +
       '<div class="p-top">' + (p.verdict === "buy" && unseen(p, "pick") ? '<span class="newdot" title="아직 안 본 종목"></span>' : "") +
-      '<span class="vtag ' + esc(p.verdict) + '">' + (p.strong ? "⚡ " : "") + word + '</span><span class="p-name">' + esc(p.name) + '</span><span class="tag">' + (p.mkt === "us" ? "미국" : "국내") + "</span>" +
+      '<span class="vtag ' + esc(p.verdict) + '">' + (p.strong ? "⚡ " : "") + word + '</span><span class="p-name">' + esc(p.name) + '</span><span class="tag' + (p.mkt === "cn" ? " cn" : "") + '">' + mktWord(p.mkt) + "</span>" +
       '<span class="p-score" title="뉴스 점수와 가격 흐름 점수를 합친 값 (-100~100)">점수 <b class="num">' + (p.score > 0 ? "+" : "") + p.score + "</b></span></div>" +
       '<div class="p-price"><b class="num' + flashCls("pp:" + p.code, p.price) + '">' + fmtP(e, p.price) + "</b>" + pctHTML(p) + miniSpark(p.spark) + "</div>" +
       '<p class="p-lead">' + esc(p.lead) + "</p>" + (p.verdict === "risk" ? con + pro : pro + con) +
@@ -1726,7 +1800,7 @@
     p = livePick(p);
     var e = { currency: p.currency, price: p.price, code: p.code }, has = !!bySym(p.code);
     return '<div class="wrow pick"' + (has ? ' data-sym="' + esc(p.code) + '" tabindex="0" title="눌러서 그래프와 이유 보기"' : "") + '><span class="vtag watch">지켜보기</span><span class="nm">' + esc(p.name) +
-      ' <span class="tag">' + (p.mkt === "us" ? "미국" : "국내") + '</span></span><span class="px num">' + fmtP(e, p.price) + " " + pctHTML(p) +
+      ' <span class="tag' + (p.mkt === "cn" ? " cn" : "") + '">' + mktWord(p.mkt) + '</span></span><span class="px num">' + fmtP(e, p.price) + " " + pctHTML(p) +
       '</span><span class="ld">' + esc(p.lead) + (p.title ? " · " + esc(p.title) : "") + "</span></div>";
   }
   function storyRow(s) {
@@ -1734,6 +1808,31 @@
     var names = (s.names || []).map(function (n) { var h = held.indexOf(n) >= 0; return '<span class="nm' + (h ? " held" : "") + '">' + esc(n) + (h ? "(보유)" : "") + "</span>"; }).join(" · ");
     return '<li><a' + (link ? ' href="' + esc(link) + '" target="_blank" rel="noopener"' : "") + '><span class="nsrc ' + esc(s.level || "") + '">' + (s.n || 1) + "곳</span>" +
       '<span class="st">' + esc(s.title) + '</span><span class="sm">' + (names ? names + " · " : "") + esc(s.source || "") + (s.time ? " · " + esc(ago(s.time * 1000)) : "") + "</span></a></li>";
+  }
+  var CN_TAG_CLS = { "정책": "pol", "미중": "geo", "시장": "mkt", "경제지표": "eco", "한국 영향": "kor" };
+  function chinaRow(s) {
+    var link = safeUrl(s.url), held = s.held || [];
+    var names = (s.names || []).map(function (n) { var h = held.indexOf(n) >= 0; return '<span class="nm' + (h ? " held" : "") + '">' + esc(n) + (h ? "(보유)" : "") + "</span>"; }).join(" · ");
+    var tags = (s.tags || []).map(function (t) { return '<span class="ctag ' + (CN_TAG_CLS[t] || "") + '">' + esc(t) + "</span>"; }).join("");
+    return '<li><a' + (link ? ' href="' + esc(link) + '" target="_blank" rel="noopener"' : "") + '><span class="nsrc ' + esc(s.level || "") + '">' + (s.n || 1) + "곳</span>" +
+      '<span class="st">' + (tags ? '<span class="ctags">' + tags + "</span>" : "") + esc(s.title) + '</span><span class="sm">' + (names ? names + " · " : "") + esc(s.source || "") +
+      (s.time ? " · " + esc(ago(s.time * 1000)) : "") + (s.more ? " · 비슷한 소식 " + s.more + "건 더 묶음" : "") + "</span></a></li>";
+  }
+  function chinaMood() {
+    return [["ss", "상해종합"], ["cs", "CSI300"], ["hs", "항셍"]].map(function (k) { var e = pick1(k[0]); return e ? '<span class="nw"><b>' + k[1] + "</b>" + chgHTML(e, false) + "</span>" : ""; })
+      .concat([(function () { var e = pick1("cny"); return e && !e.missing ? '<span class="nw"><b>위안/원</b><span class="num">' + fmt(e.price, 2) + "</span></span>" : ""; })()]).filter(Boolean).join("");
+  }
+  function chinaSection(N) {
+    var C = N.china;
+    if (!C) return "";
+    var list = C.stories || [], mood = chinaMood(), sc = C.scan || {};
+    var lead = pick1("ss"), ph = lead ? (PH[phaseNow("cn", lead)] || PH.closed)[0] : "";
+    return '<section class="nsec china"><h2>' + iconHTML("cn", "sm") + '중국 주요 뉴스 <span class="cnt">' + list.length + "</span></h2>" +
+      '<p class="sub">중국 정책·미중 관계·중국 증시·한국에 미칠 영향 위주로 골랐어요. 같은 소식은 묶었고, 많이 보도되고 최근일수록 위에 있어요.</p>' +
+      (mood ? '<div class="cnmood">' + (ph ? '<span class="phase-t">' + esc(ph) + "</span>" : "") + mood + "</div>" : "") +
+      (list.length ? '<ul class="stories cn">' + list.map(chinaRow).join("") + "</ul>" :
+        '<div class="calm">' + (sc.at ? "지금은 골라 보여줄 만큼 크게 보도된 중국 소식이 없어요." : "휴대폰 봇이 중국 뉴스를 처음 모으는 중이에요 (몇 분 걸려요).") + "</div>") +
+      "</section>";
   }
   function renderNow() {
     var box = $("paneNow"), N = nowObj();
@@ -1759,6 +1858,7 @@
       (buy.length ? '<div class="picks">' + buy.map(pickCard).join("") + "</div>" : '<div class="calm">지금은 조건을 넘은 종목이 없어요. 서둘러 들어가지 않아도 되는 때예요.</div>') + "</section>";
     if (risk.length) h += '<section class="nsec"><h2>피할 종목 <span class="cnt">' + risk.length + "</span></h2>" +
       '<p class="sub">악재 공시·뉴스가 겹쳤거나 하락 흐름이 뚜렷한 종목이에요.</p><div class="picks">' + risk.map(pickCard).join("") + "</div></section>";
+    h += chinaSection(N);
     if (wl.length) h += '<section class="nsec"><h2>지켜볼 종목 <span class="cnt">' + wl.length + "</span></h2>" +
       '<p class="sub">좋은 뉴스는 있지만 이미 많이 올랐거나 가격이 아직 따라오지 않았어요.</p><div class="wlist">' + wl.map(watchRow).join("") + "</div></section>";
     if (stories.length) h += '<section class="nsec"><h2>많이 보도된 소식</h2><p class="sub">같은 내용의 기사는 한 건으로 묶었어요. 숫자는 보도한 매체 수예요.</p>' +
@@ -1767,6 +1867,7 @@
     h += '<p class="nowfoot">' + (sc.at ? "경제 뉴스 " + esc(ago(sc.at * 1000)) + " 확인 · 기사 " + (sc.articles || 0) + "건을 소식 " + (sc.stories || 0) + "건으로 묶음" +
       (sc.errs && sc.errs.length ? " · " + esc(sc.errs[0].indexOf("요청 제한") >= 0 ? sc.errs[0] : "일부 검색 실패") : "") + "<br>" : "") +
       (sc.dart_at ? "시장 전체 공시 " + esc(ago(sc.dart_at * 1000)) + " 확인 · 호재·악재 공시 " + (sc.dart || 0) + "건 (최근 36시간)<br>" : "") +
+      (N.china && N.china.scan && N.china.scan.at ? "중국 뉴스 " + esc(ago(N.china.scan.at * 1000)) + " 확인 · 기사 " + (N.china.scan.articles || 0) + "건 (검색어 " + (N.china.scan.queries || 0) + "개를 돌아가며)<br>" : "") +
       "정리 검토 기준: 매수가보다 +" + (ru.take_profit_pct || 30) + "% · 최근 고점보다 -" + (ru.trail_pct || 8) + "% · 매수가보다 " + (ru.stop_loss_pct || -10) +
       "% (config.json 의 signals 에서 바꿀 수 있어요)<br>뉴스 제목과 가격 지표로 만든 규칙 기반 참고 신호예요. 사고팔지는 직접 판단하세요.</p>";
     box.innerHTML = h;
@@ -1851,7 +1952,7 @@
     var title = (DATA && DATA.title) || "투자 레이더";
     $("title").textContent = title; document.title = title;
     $("updated").textContent = DATA && DATA.saved_at ? "공시 데이터 " + ago(DATA.saved_at) + " 갱신" : "아직 첫 실행 전이에요";
-    applyLive();
+    fixSes(); applyLive();
     renderPills(); renderSessions(); renderLiveBadge(); renderStrip(); renderSummary(); renderEvents();
     renderHoldSeg(); renderCards(); renderFeedSegs(); renderFeed(); renderNow(); showTab(ui.tab);
     if (!$("sheet").hidden) { renderChart(); renderWhy(); }
