@@ -768,7 +768,7 @@
     return new Promise(function (resolve, reject) {
       var name = "__radar" + Math.random().toString(36).slice(2), s = document.createElement("script");
       var t = setTimeout(function () { done(); reject(new Error("시간 초과")); }, ms || 6000);
-      function done() { clearTimeout(t); try { delete window[name]; } catch (e) { window[name] = undefined; } s.remove(); }
+      function done() { clearTimeout(t); window[name] = function () { /* 늦게 온 응답은 버려요 */ }; setTimeout(function () { try { delete window[name]; } catch (e) { window[name] = undefined; } }, 30000); s.remove(); }
       window[name] = function (d) { done(); resolve(d); };
       s.onerror = function () { done(); reject(new Error("연결 실패")); };
       s.src = url + "&_callback=" + name;
@@ -836,16 +836,89 @@
     var parts = [];
     if (on) parts.push("국내 " + secWord(krLiveMs()));
     else if (LIVE_ERR && !pon) parts.push("국내 실시간 연결 안 됨");
-    if (pon) parts.push("해외·환율 " + secWord(proxyMs()));
+    if (pon) parts.push("미국·환율 " + secWord(proxyMs()));
     else if (PROXY && PROXY_ERR) parts.push("중계 서버 연결 안 됨");
-    var last = Math.max(LIVE_AT || 0, PROXY_AT || 0);
+    if (cnOk()) parts.push("중국 " + (cnTrading() && CN_LAG > 5 * 60000 ? Math.round(CN_LAG / 60000) + "분 늦음" : secWord(cnMs())) +
+      (cnTrading() && HK_LAG > 5 * 60000 ? " · 홍콩 " + Math.round(HK_LAG / 60000) + "분 늦음" : ""));
+    else if (CN_ERR && pon) parts.push("중국 15분 지연(네이버)");
+    var last = Math.max(LIVE_AT || 0, PROXY_AT || 0, CN_AT || 0);
+    on = on || cnOk();
     b.className = "live" + (on || pon ? " on" : "");
     b.textContent = parts.length ? "실시간 · " + parts.join(" · ") + (last ? " · " + hms(last) : "") + (!on && !pon ? " (봇 시세로 보여줘요)" : "") : "";
     var sl = $("sheetLive"), e = bySym(ui.sel), us = e && (e.kind === "us_stock" || e.kind === "world_index" || e.kind === "marketindex");
+    var cnE = e && isCnCode(e.code || e.symbol), L = e && LIVE[liveKey(e)];
+    if (cnE && sl) {
+      var late = L && L.src === "em" ? (isOpen(e) ? Math.round((Date.now() - L.t) / 60000) : 0) : 15;
+      sl.textContent = !L ? "중국 시세를 받는 중이에요" : !isOpen(e) ? "장이 닫혀 있어요 · 마지막 값 · 장이 열리면 2초마다 바뀌어요" :
+        L.src === "em" ? (late > 5 ? "동방재부 시세 · 약 " + late + "분 늦은 값이에요" : "실시간 · 2초마다 갱신 (동방재부)") : "네이버 시세라 15분 늦은 값이에요 (동방재부 연결 안 됨)";
+      return;
+    }
     var ms = us ? proxyMs() : krLiveMs(), shut = e && (e.code || e.kind === "kr_index" || e.kind === "world_index") && e.ses && !isOpen(e);
     if (sl) sl.textContent = e && e._live && (us ? pon : on) ? (shut ? "장이 닫혀 있어요 · 마지막 값 · 장이 열리면 2초마다 바뀌어요" :
       "실시간 · " + (ms >= 15000 ? "장 밖이라 " + secWord(ms).replace(/\(장 밖\)/, "") + "마다" : Math.round(ms / 1000) + "초마다 갱신") + (us ? " (중계 서버)" : "")) :
       us ? "해외·환율은 봇이 2분마다 올린 값이에요 (최대 몇 분 늦을 수 있어요)" : "";
+  }
+
+  // ---------- 중국·홍콩 실시간: 네이버는 중국·홍콩 시세가 15분 늦어서, 동방재부(eastmoney) 공개 시세를 화면이 바로 받아요 (2초마다)
+  // 받은 시각(f124)을 같이 봐서, 장중인데 5분 넘게 늦으면 '지연'으로 표시해요. 안 되면 중계 서버의 네이버 값(15분 지연)을 써요.
+  var CN_AT = 0, CN_ERR = 0, CN_LAG = 0, HK_LAG = 0, cnTimer = 0;
+  var EM_IDX = { ".SSEC": "1.000001", ".CSI300": "1.000300", ".SZSC": "0.399106", ".SZI": "0.399001", ".STAR50": "1.000688", ".HSI": "100.HSI", ".HSCE": "100.HSCEI" };
+  function emSecid(c) {
+    c = String(c || "");
+    if (EM_IDX[c]) return EM_IDX[c];
+    var m = /^(\d+)\.(SS|SZ|HK)$/.exec(c);
+    if (!m) return "";
+    return m[2] === "SS" ? "1." + m[1] : m[2] === "SZ" ? "0." + m[1] : "116." + ("00000" + m[1]).slice(-5);
+  }
+  function cnOk() { return CN_AT && Date.now() - CN_AT < 30000 && !CN_ERR; }
+  function cnTrading() { var n = Date.now(); return cnPhase(n, false) === "regular" || cnPhase(n, true) === "regular"; }
+  function cnMs() { var n = Date.now(), a = cnPhase(n, false), b = cnPhase(n, true); return a === "regular" || b === "regular" ? FAST_MS : a === "lunch" || b === "lunch" || a === "pre" ? 15000 : 60000; }
+  function jsonpCb(url, cbParam, ms) {
+    return new Promise(function (resolve, reject) {
+      var name = "__em" + Math.random().toString(36).slice(2), s = document.createElement("script");
+      var t = setTimeout(function () { done(); reject(new Error("시간 초과")); }, ms || 6000);
+      function done() { clearTimeout(t); window[name] = function () { /* 늦게 온 응답은 버려요 */ }; setTimeout(function () { try { delete window[name]; } catch (e) { window[name] = undefined; } }, 30000); s.remove(); }
+      window[name] = function (d) { done(); resolve(d); };
+      s.onerror = function () { done(); reject(new Error("연결 실패")); };
+      s.src = url + (url.indexOf("?") < 0 ? "?" : "&") + cbParam + "=" + name + "&_=" + Date.now();
+      document.head.appendChild(s);
+    });
+  }
+  function cnTick() {
+    clearTimeout(cnTimer);
+    if (document.hidden || (window.__PREVIEW_DATA__ && !window.__PREVIEW_CN__)) { cnTimer = setTimeout(cnTick, 15000); return; }
+    var ids = {};
+    entries().forEach(function (e) {
+      if (e.missing || !(e.kind === "world_index" || e.kind === "us_stock")) return;
+      var c = e.code || e.symbol, sid = isCnCode(c) && emSecid(c);
+      if (sid) ids[sid] = liveKey(e);
+    });
+    var keys = Object.keys(ids);
+    if (!keys.length) { cnTimer = setTimeout(cnTick, 30000); return; }
+    jsonpCb("https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&invt=2&fields=f2,f3,f4,f5,f12,f13,f15,f16,f18,f124&secids=" + keys.join(","), "cb").then(function (d) {
+      var diff = (d && d.data && d.data.diff) || [], now = Date.now(), got = 0, lag = 0, hlag = 0;
+      if (!Array.isArray(diff)) diff = Object.keys(diff).map(function (k) { return diff[k]; });
+      diff.forEach(function (x) {
+        var key = ids[x.f13 + "." + x.f12], price = nnum(x.f2);
+        if (!key || price == null) return;
+        var t = (nnum(x.f124) || now / 1000) * 1000, hk = isHkCode(key) || x.f13 === 116 || x.f13 === 100;
+        var trading = cnPhase(now, hk) === "regular", st = trading && now - t < 20 * 60000 ? "OPEN" : "CLOSE";
+        if (trading) { if (hk) hlag = Math.max(hlag, now - t); else lag = Math.max(lag, now - t); }
+        var L = { price: price, chg: nnum(x.f4), pct: nnum(x.f3), high: nnum(x.f15), low: nnum(x.f16), vol: nnum(x.f5), st: st, t: Math.min(now, t), src: "em" };
+        if (L.chg != null) L.prev = price - L.chg;
+        LIVE[key] = L;
+        if (st === "OPEN") pushPt(key, now, price);
+        got++;
+      });
+      if (!got) throw new Error("받은 값 없음");
+      CN_AT = Date.now(); CN_ERR = 0; CN_LAG = lag; HK_LAG = hlag;
+      renderLive(applyLive());
+      cnTimer = setTimeout(cnTick, cnMs());
+    }).catch(function () {
+      CN_ERR++;
+      renderLiveBadge();
+      cnTimer = setTimeout(cnTick, Math.min(120000, 15000 * CN_ERR));
+    });
   }
 
   // ---------- 중계 서버 (Cloudflare Worker): 미국 주식·지수, 환율, 원자재도 실시간으로
@@ -857,7 +930,7 @@
     getJSON("live.json").then(function (j) { PROXY = (j && j.proxy ? String(j.proxy).trim() : ""); if (PROXY) proxyTick(); }, function () { /* 없음 */ });
   }
   // 미국·중국 어느 한 곳이라도 장중이면 2초마다. 국내 정규장에는 환율 때문에 5초마다. 그 밖에는 천천히
-  function worldOpen() { return entries().some(function (e) { return (e.kind === "world_index" || e.kind === "us_stock") && isOpen(e); }); }
+  function worldOpen() { return entries().some(function (e) { return (e.kind === "world_index" || e.kind === "us_stock") && (!isCnCode(e.code || e.symbol) || !cnOk()) && isOpen(e); }); }
   function proxyMs() {
     if (worldOpen() || (LIVE_ERR >= 2 && krPhase(Date.now()) === "regular")) return FAST_MS;
     if (krPhase(Date.now()) === "regular") return 5000;
@@ -875,6 +948,7 @@
     var withMi = proxyMs() > FAST_MS || PROXY_N % 2 === 0;   // 2초로 돌 때 환율·원자재는 4초마다
     entries().forEach(function (e) {
       if (e.missing) return;
+      if ((e.kind === "us_stock" || e.kind === "world_index") && isCnCode(e.code || e.symbol) && cnOk()) return;   // 중국은 동방재부로 받는 중
       if (e.kind === "us_stock") us[e.rc || e.symbol] = 1;
       else if (e.kind === "world_index") wi[e.symbol] = 1;
       else if (e.kind === "marketindex") { if (withMi) mi.push([NV_MI + "?category=" + miCat(e) + "&reutersCode=" + encodeURIComponent(e.symbol), e.symbol]); }
@@ -899,6 +973,7 @@
   function rawOf(d, k) { return d[k + "Raw"] != null ? d[k + "Raw"] : d[k]; }
   function putLive(key, L, appendAlways) {
     if (!key || L.price == null) return;
+    if (LIVE[key] && LIVE[key].src === "em" && cnOk()) return;   // 동방재부(실시간) 값이 있으면 네이버(15분 지연) 값으로 덮지 않아요
     if (L.chg != null) L.prev = L.price - L.chg;
     LIVE[key] = L;
     if (L.st === "OPEN" || appendAlways) pushPt(key, Date.now(), L.price);
@@ -1942,7 +2017,8 @@
       var link = safeUrl(n.url);
       return "<li>" + (link ? '<a href="' + esc(link) + '" target="_blank" rel="noopener">' + esc(n.t) + "</a>" : esc(n.t)) + "</li>";
     }).join("");
-    var next = nx.b30 ? "다음 점검 알림 <b>" + dayClock(nx.b30 * 1000) + "</b> (" + dur(nx.b30 * 1000 - Date.now()) + " 뒤) · 세 시장 중 한 곳이라도 열려 있으면 30분마다 디스코드로 보내요" :
+    var next = nx.b30 ? "다음 점검 알림 <b>" + dayClock(nx.b30 * 1000) + "</b> (" + dur(nx.b30 * 1000 - Date.now()) + " 뒤) · 세 시장 중 한 곳이라도 열려 있으면 " +
+      (nx.every && nx.every < 30 ? nx.every + "분마다 디스코드로 보내요 (바뀐 게 없으면 짧게, 바뀌었거나 30분이 지나면 자세히)" : (nx.every || 30) + "분마다 디스코드로 보내요") :
       "휴대폰 봇을 업데이트하면(Termux에서 <code>radar update</code>) 이 점검을 30분마다 디스코드로도 보내요";
     return '<section class="brief ' + tcls + '"><div class="b-top"><span class="b-tone ' + tcls + '">' + ticon + " 분위기 " + esc(b.tone) + '</span><h2>세 시장 점검</h2>' +
       '<span class="b-when num">' + hms(Date.now()) + " 기준 · 시세가 바뀔 때마다 새로 계산</span></div>" +
@@ -2099,14 +2175,14 @@
     renderPills(); renderSessions(); renderLiveBadge(); renderStrip(); renderSummary(); renderEvents();
     renderHoldSeg(); renderCards(); renderFeedSegs(); renderFeed(); renderNow(); showTab(ui.tab);
     if (!$("sheet").hidden) { renderChart(); renderWhy(); }
-    if (!liveTimer) { liveTick(); loadProxy(); }
+    if (!liveTimer) { liveTick(); loadProxy(); cnTick(); }
     if (!OPENED_HASH) {   // 주소에 #종목 이 있으면 (새로고침해도) 그 종목 상세를 다시 열어요
       OPENED_HASH = true;
       var hs = decodeURIComponent((location.hash || "").slice(1));
       if (hs && bySym(hs)) openDetail(hs);
     }
     $("foot").innerHTML = (DATA && DATA.schedule_text ? "확인 주기 · " + esc(DATA.schedule_text) + "<br>" : "") +
-      "시세는 장중 2초마다 바뀌어요. 국내 종목·지수는 네이버 증권에서 바로, 미국·중국·환율·원자재는 중계 서버를 거쳐 받아요 (중계 서버가 꺼져 있으면 봇이 2분마다 올린 값). 공시는 DART, 입찰은 나라장터 자료예요.<br>" +
+      "시세는 장중 2초마다 바뀌어요. 국내 종목·지수는 네이버 증권에서 바로, 중국·홍콩은 동방재부(eastmoney)에서 바로, 미국·환율·원자재는 중계 서버를 거쳐 받아요 (중계 서버가 꺼져 있으면 봇이 2분마다 올린 값). 공시는 DART, 입찰은 나라장터 자료예요.<br>" +
       "같은 내용의 기사는 한 건으로 묶어 보여줘요. 기술 흐름·RSI·점검 신호는 참고용이고, 투자 판단의 책임은 본인에게 있어요.";
   }
 
@@ -2195,7 +2271,7 @@
   }
   setInterval(load, REFRESH_MS);
   setInterval(function () { if (DATA) { renderStrip(); renderLiveBadge(); if (ui.tab === "now") renderNow(); } }, 60000);  // 장 상태·남은 시간은 1분마다
-  document.addEventListener("visibilitychange", function () { if (!document.hidden) { load(); liveTick(); if (PROXY) proxyTick(); } });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) { load(); liveTick(); cnTick(); if (PROXY) proxyTick(); } });
   load();
   // 홈 화면 앱(PWA): https 에서만 등록
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {

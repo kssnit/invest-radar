@@ -40,7 +40,7 @@ try:
 except ImportError:  # 윈도우
     fcntl = None
 
-VERSION = "2.11.0-phone"
+VERSION = "2.12.0-phone"
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -781,7 +781,10 @@ def embed_to_kakao(e, dash, domains):
 
 
 def kakao_wanted(e, mode):
-    """보낼 알림 고르기: all 전부 / alerts 시스템 메시지 빼고 / important 주의·호재·입찰만"""
+    """보낼 알림 고르기: all 전부 / alerts 시스템 메시지 빼고 / important 주의·호재·입찰만.
+    몇 분마다 오는 짧은 점검(바뀐 게 없을 때)은 카카오톡으로 보내지 않아요."""
+    if e.get("_quiet"):
+        return False
     if mode == "all":
         return True
     if mode == "none":
@@ -919,7 +922,7 @@ DEFAULT_SIGNALS = {"enabled": True, "kr": True, "us": True, "cn": True, "kr_afte
                    "take_profit_pct": 30, "trail_pct": 8, "stop_loss_pct": -10, "ma20_gap_pct": 15, "peak_days": 60,
                    "sell_min": 3, "include_etf": False, "brief_picks": 3, "news_min": 2.5, "chase_pct": 12, "chase_rsi": 75,
                    "instant": True, "instant_after_open_minutes": 10, "instant_buy_score": 45, "instant_risk_score": -40,
-                   "instant_daily_max": 6, "brief_every_minutes": 30, "brief_open_only": True}
+                   "instant_daily_max": 6, "brief_every_minutes": 2, "brief_full_minutes": 30, "brief_open_only": True}
 
 
 def naver_get(url, referer=None):
@@ -988,11 +991,82 @@ def _poll_rows(obj):
     return out
 
 
+# 중국·홍콩 실시간: 네이버는 중국·홍콩 시세가 15분 늦어요. 동방재부(eastmoney) 공개 시세로 바꿔 받고, 안 되면 네이버 값을 써요.
+EM_URL = "https://push2.eastmoney.com/api/qt/ulist.np/get"
+EM_INDEX = {".SSEC": "1.000001", ".CSI300": "1.000300", ".SZSC": "0.399106", ".SZI": "0.399001", ".STAR50": "1.000688",
+            ".HSI": "100.HSI", ".HSCE": "100.HSCEI"}
+
+
+def em_secid(code):
+    code = str(code or "")
+    if code in EM_INDEX:
+        return EM_INDEX[code]
+    base, _, suf = code.rpartition(".")
+    if suf == "SS" and base.isdigit():
+        return "1." + base
+    if suf == "SZ" and base.isdigit():
+        return "0." + base
+    if suf == "HK" and base.isdigit():
+        return "116." + base.zfill(5)
+    return None
+
+
+def cn_trading(code, ts):
+    """지금 중국·홍콩 정규장 시간인가 (점심 휴장 빼고). 공휴일은 시세 시각으로 걸러요"""
+    w = session_window("world_index", ts, code)
+    if not w or not (w[0] <= ts <= w[1]):
+        return False
+    hk = str(code).endswith(".HK") or code in HK_INDEX
+    lunch0 = w[0] + (2.5 if hk else 2.0) * 3600      # 홍콩 12:00, 본토 11:30 (현지)
+    return not (lunch0 <= ts < w[0] + 3.5 * 3600)      # 13:00 에 다시
+
+
+def em_quotes(codes, ts):
+    """{네이버 코드: 시세} (동방재부 실시간)"""
+    ids = {}
+    for c in codes:
+        sid = em_secid(c)
+        if sid:
+            ids[sid] = c
+    if not ids:
+        return {}
+    url = EM_URL + "?" + urllib.parse.urlencode({"fltt": 2, "invt": 2, "secids": ",".join(ids),
+                                                 "fields": "f2,f3,f4,f5,f12,f13,f15,f16,f18,f124"})
+    obj = json.loads(naver_get(url, referer="https://quote.eastmoney.com/"))
+    diff = ((obj or {}).get("data") or {}).get("diff") or []
+    if isinstance(diff, dict):
+        diff = list(diff.values())
+    out = {}
+    for d in diff:
+        code = ids.get(f"{d.get('f13')}.{d.get('f12')}")
+        price = _n(d.get("f2"))
+        if not code or price is None:
+            continue
+        when = int(_n(d.get("f124")) or ts)
+        st = "OPEN" if cn_trading(code, ts) and ts - when < 20 * 60 else "CLOSE"
+        q = _quote(price, _n(d.get("f4")), _n(d.get("f3")), _n(d.get("f15")), _n(d.get("f16")), _n(d.get("f5")), when, st)
+        q["src"] = "em"
+        out[code] = q
+    return out
+
+
 def poll_quotes(cache, kind, codes, ts):
     """발굴 종목 시세를 한 번에 받아 cache['q'] 에 넣어요. 미국 코드는 거래소 꼬리표를 바꿔 가며 찾아요."""
     path = "domestic/stock" if kind == "kr_stock" else "worldstock/stock"
     usmap, usx, usfail = cache.setdefault("usmap", {}), cache.setdefault("usx", {}), cache.setdefault("usfail", {})
     n = 0
+    cn = [c for c in codes if kind == "us_stock" and is_cn(c)]
+    if cn:
+        try:
+            got = em_quotes(cn, ts)
+        except Exception as e:  # noqa: BLE001 - 네이버 값으로
+            log(f"중국 실시간 시세 못 받음 (네이버 값으로): {_trim(str(e), 100)}")
+            got = {}
+        for c, q in got.items():
+            q["at"] = ts
+            cache["q"][kind + ":" + c] = q
+            n += 1
+        codes = [c for c in codes if c not in got]
     for i in range(0, len(codes), 20):
         part = codes[i:i + 20]
         qc = [usmap.get(c, c) if kind == "us_stock" else c for c in part]
@@ -1647,6 +1721,8 @@ def market_entry(tgt, cache, ts, ctx=None):
     for k in ("price", "prev", "chg", "high", "low"):
         e[k] = r(q.get(k))
     e["st"] = q.get("status", "")
+    if is_cn(tgt["code"]):
+        e["delay"] = 0 if q.get("src") == "em" else 15   # 네이버 중국·홍콩 시세는 15분 지연
     ses = session_window(tgt["kind"], ts, tgt["code"])
     if ses:
         e["ses"] = ses
@@ -2406,16 +2482,18 @@ def market_brief(idx_entries, now_obj, ts, held_names=(), prev=None):
 
     def seg(pairs):
         return " · ".join(f"{n} {_fmt_pct(pct(sym))}" for n, sym in pairs if pct(sym) is not None)
-    lines = []
+    lines, mlines = [], {}
     for m, pairs in (("kr", [("코스피", "KOSPI"), ("코스닥", "KOSDAQ")]),
                      ("us", [("S&P", ".INX"), ("나스닥", ".IXIC"), ("반도체", ".SOX")]),
                      ("cn", [("상해", ".SSEC"), ("항셍", ".HSI")])):
         body = seg(pairs)
         if body:
-            lines.append(f"{BRIEF_MKTS[m][2]} {ph[m][1]} · {body}")
+            mlines[m] = f"{BRIEF_MKTS[m][2]} {ph[m][1]} · {body}"
+            lines.append(mlines[m])
     if fx.get("price") is not None:
-        lines.append(f"💱 달러/원 {fx['price']:,.1f} ({_fmt_pct(fx.get('pct'))})"
-                     + (f" · 위안/원 {cny['price']:,.2f}" if cny.get("price") is not None else ""))
+        mlines["fx"] = (f"💱 달러/원 {fx['price']:,.1f} ({_fmt_pct(fx.get('pct'))})"
+                        + (f" · 위안/원 {cny['price']:,.2f}" if cny.get("price") is not None else ""))
+        lines.append(mlines["fx"])
     notes = []
     held_semi = [n for n in held_names if any(h in n for h in SEMI_HINT)]
     kr_ahead = ph["kr"][0] != "closed" or (ph["kr"][0] == "closed" and ph["us"][0] != "open")
@@ -2477,9 +2555,10 @@ def market_brief(idx_entries, now_obj, ts, held_names=(), prev=None):
                 diff.append(f"{n} {b - a:+.1f}%p")
     else:
         new = {k: list(cur[k]) for k in ("sell", "buy", "risk")}
+    changed = bool(diff)
     if prev and not diff:
         diff.append("큰 변화 없음")
-    return {"tone": tone, "score": round(score, 2), "lines": lines, "notes": notes, "todo": todo,
+    return {"tone": tone, "score": round(score, 2), "lines": lines, "mlines": mlines, "notes": notes, "todo": todo, "changed": changed,
             "open": open_m, "diff": diff, "new": new, "snap": cur}
 
 
@@ -2509,9 +2588,21 @@ def embed_market_brief(b, when, now_obj, dash, prev_at=None, next_at=None):
         d += ["", f"[대시보드 '지금 볼 것'에서 그래프와 이유 보기]({dash})"]
     short = (f"🧭 세 시장 점검 {when} · {icon}{b['tone']}\n{b['todo']}\n"
              + "\n".join(x[:46] for x in b["lines"][:3]))
-    foot = "30분마다 · 세 시장 중 한 곳이라도 열려 있을 때" + (f" · 다음 {next_at}" if next_at else "") + " · 규칙 기반 참고 신호예요. 판단은 직접 하세요."
+    foot = "세 시장 중 한 곳이라도 열려 있을 때 · 바뀐 게 있으면 바로, 없으면 30분마다 자세히" + (f" · 다음 확인 {next_at}" if next_at else "") + " · 규칙 기반 참고 신호예요. 판단은 직접 하세요."
     return {"title": f"🧭 세 시장 점검 · {when}", "color": COLOR["brief"], "description": _trim("\n".join(d), 3800),
             "footer": {"text": foot}, "kakao": _trim(short, 200)}
+
+
+def embed_brief_compact(b, when, prev_at=None):
+    """바뀐 게 없을 때의 짧은 점검 (열린 시장 시세 + 할 일). 카카오톡으로는 보내지 않아요"""
+    icon = {"좋음": "🟢", "조심": "🟠"}.get(b["tone"], "⚪")
+    rows = [b["mlines"][m] for m in ("kr", "us", "cn") if m in b["open"] and m in b["mlines"]]
+    if "fx" in b["mlines"]:
+        rows.append(b["mlines"]["fx"])
+    desc = "\n".join(rows + [b["todo"]])
+    return {"title": f"🧭 {when} · {icon} {b['tone']} · " + (f"{prev_at} 이후 큰 변화 없음" if prev_at else "큰 변화 없음"),
+            "color": COLOR["brief"], "description": _trim(desc, 1500), "_quiet": True,
+            "footer": {"text": "바뀐 게 있거나 30분이 지나면 자세한 점검이 와요"}}
 
 
 def next_brief30(ts, every_min=30, open_only=True, mkts=("kr", "us", "cn")):
@@ -3215,15 +3306,24 @@ class Radar:
             return
         when = datetime.fromtimestamp(ts, KST).strftime("%H:%M")
         prev_at = datetime.fromtimestamp(st["at"], KST).strftime("%H:%M") if st.get("at") and ts - st["at"] < 86400 else None
+        # 자주 보낼 때: 바뀐 게 없으면 짧게. 바뀐 게 있거나(새 종목·지수 0.3%p·분위기) 마지막 자세한 점검에서 brief_full_minutes 가 지나면 자세히
+        full_every = float(sc.get("brief_full_minutes") or 30) * 60
+        tone_moved = b["tone"] != st.get("tone") and ts - st.get("full_at", 0) >= 600   # 경계에서 왔다 갔다 하면 10분에 한 번만
+        full = (b["changed"] or tone_moved or not st.get("full_at") or ts - st["full_at"] >= full_every - 60 or step >= full_every)
+        if not full:
+            st.update(slot=slot, at=int(ts))
+            alerts.append(embed_brief_compact(b, when, datetime.fromtimestamp(st["full_at"], KST).strftime("%H:%M")))
+            return
+        full_prev = datetime.fromtimestamp(st["full_at"], KST).strftime("%H:%M") if st.get("full_at") and ts - st["full_at"] < 86400 else prev_at
         nx = next_brief30(ts, float(sc["brief_every_minutes"]), sc.get("brief_open_only", True), mk)
-        out = [embed_market_brief(b, when, now_obj, self.dash, prev_at,
+        out = [embed_market_brief(b, when, now_obj, self.dash, full_prev,
                                   datetime.fromtimestamp(nx, KST).strftime("%H:%M") if nx else None)]
         new = b["new"]
         sent = " ".join(e.get("title", "") for e in alerts)   # 같은 회차에 ⚡ 로 이미 보낸 종목은 카드를 또 붙이지 않아요
         out += [embed_sell(r) for r in now_obj["sell"] if r["code"] in new["sell"] and f"[{r['name']} ·" not in sent][:2]
         out += [embed_pick(p) for p in now_obj["buy"] + now_obj["risk"]
                 if p["code"] in new["buy"] + new["risk"] and p.get("mkt") in b["open"] and f"[{p['name']} ·" not in sent][:3]
-        st.update(slot=slot, at=int(ts), snap=b["snap"], tone=b["tone"])
+        st.update(slot=slot, at=int(ts), full_at=int(ts), snap=b["snap"], tone=b["tone"])
         alerts.extend(out)
         log(f"세 시장 점검 알림 {when}: {b['tone']} · 정리 {len(now_obj['sell'])} · 진입 {len(now_obj['buy'])} · 위험 {len(now_obj['risk'])}"
             f" · 새 카드 {len(out) - 1}")
@@ -3325,9 +3425,26 @@ class Radar:
             def qcode(t):
                 return t.get("rcode") or t["code"]
 
+            # 1-a) 중국·홍콩은 동방재부 실시간 값 (네이버는 15분 늦어요). 안 되면 아래 네이버로 받아요
+            em_done = set()
+            cn_t = [t for t in targets if t["kind"] in ("world_index", "us_stock") and is_cn(t["code"])]
+            if cn_t:
+                try:
+                    got = em_quotes([t["code"] for t in cn_t], ts)
+                    cache.pop("em_err", None)
+                except Exception as e:  # noqa: BLE001
+                    got = {}
+                    if not cache.get("em_err"):
+                        log(f"중국 실시간 시세 못 받음 (네이버 15분 지연 값으로): {_trim(str(e), 100)}")
+                    cache["em_err"] = _trim(str(e), 100)
+                for t in cn_t:
+                    if t["code"] in got:
+                        errors.pop(t["name"], None)
+                        store(t, got[t["code"]])
+                        em_done.add(t["code"])
             for kind, path in (("kr_stock", "domestic/stock"), ("kr_index", "domestic/index"),
                                ("world_index", "worldstock/index"), ("us_stock", "worldstock/stock")):
-                group = by_kind(kind)
+                group = [t for t in by_kind(kind) if t["code"] not in em_done]
                 for i in range(0, len(group), 20):
                     part = group[i:i + 20]
                     try:

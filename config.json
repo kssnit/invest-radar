@@ -41,7 +41,8 @@
   "instant": true,
   "instant_daily_max": 6,
   "cn": true,
-  "brief_every_minutes": 30,
+  "brief_every_minutes": 2,
+  "brief_full_minutes": 30,
   "brief_open_only": true
  },
 
