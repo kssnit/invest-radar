@@ -2224,7 +2224,8 @@ def is_china_news(title):
 
 # 중국 뉴스가 한국 증시에 좋은지 나쁜지 (규칙, 위에서부터 처음 맞는 것). 대시보드(docs/index.html 의 CN_IMPACT)도 같은 표를 써요
 CN_IMPACT = [
-    (("수출 통제", "수출통제", "통제 강화", "블랙리스트", "엔티티", "제재", "MATCH"), ("반도체", "칩", "AI", "장비", "HBM", "엔비디아"),
+    (("수출 통제", "수출통제", "수출 규제", "수출규제", "통제 강화", "규제 강화", "규제법", "통제법", "봉쇄", "블랙리스트", "엔티티", "제재",
+      "MATCH", "매치법"), ("반도체", "칩", "AI", "장비", "HBM", "엔비디아"),
      -1, "반도체 부담(단기)",
      "미국이 중국 반도체를 더 죄면 삼성전자·SK하이닉스의 중국 공장 장비 반입과 중국 매출이 불확실해져 단기 부담이에요. "
      "중국 경쟁사를 묶어 둔다는 점에서 길게는 한국에 반사이익이라는 시각도 있어요."),
@@ -2397,12 +2398,40 @@ def china_read(titles, leads):
             "src": [{"office": x["office"], "url": x["url"]} for x in leads[:3]], "v": 2}
 
 
-def match_leads(titles, lead_feats, idf, limit=3):
-    """소식 제목들과 같은 기사(첫머리 묶음)를 찾아요"""
+_KEY_NORM = [(re.compile(r"수출\s?통제|수출\s?규제|통제\s?강화|규제\s?강화|통제법|규제법|매치법|봉쇄"), "수출통제"),
+             (re.compile(r"AI\s?칩|AI\s?반도체|인공지능\s?반도체|첨단\s?반도체|AI칩"), "AI반도체"),
+             (re.compile(r"삼전닉스|삼성·SK|삼전·하닉|삼성전자와 SK하이닉스|삼성과 SK"), "삼성SK"),
+             (re.compile(r"대출우대금리|LPR"), "LPR")]
+
+
+def _key_tokens(text):
+    t = str(text or "")
+    keys = {k for rx, k in _KEY_NORM if rx.search(t)}
+    return keys | (news_tokens(t) - _CN_GENERIC)
+
+
+def _theme_of(text):
+    for rule in CN_IMPACT:
+        if _rule_hit(rule, text):
+            return rule[3]
+    return None
+
+
+def match_leads(titles, lead_feats, idf, limit=4):
+    """소식과 같은 내용의 기사(첫머리)를 찾아요. 세 가지 중 하나면 같은 기사로 봐요:
+    ① 제목이 비슷함 ② 같은 주제(예: 반도체 통제)이면서 핵심 낱말이 하나 넘게 겹침 ③ 핵심 낱말이 둘 넘게, 짧은 쪽의 30% 넘게 겹침"""
     fs = [news_feat(t) for t in titles[:8]]
+    st_keys = set().union(*[_key_tokens(t) for t in titles[:8]]) if titles else set()
+    st_theme = _theme_of(" ".join(titles[:8]))
     out = []
-    for lf, it in lead_feats:
-        if any(news_same_f(f, lf, idf) for f in fs):
+    for row in lead_feats:
+        lf, it = row[0], row[1]
+        lk, lth = (row[2], row[3]) if len(row) > 3 else (_key_tokens(it["title"] + " " + it.get("body", "")[:120]),
+                                                          _theme_of(it["title"] + " " + it.get("body", "")))
+        same = st_keys & lk
+        if (any(news_same_f(f, lf, idf) for f in fs)
+                or (st_theme and lth == st_theme and len(same) >= 2)
+                or (len(same) >= 3 and len(same) >= 0.3 * min(len(st_keys), len(lk)))):
             out.append(it)
             if len(out) >= limit:
                 break
@@ -2417,7 +2446,8 @@ def china_rank(stories, index, ts, show=8, name_of=None, held_names=(), leads=()
     for st in stories:
         h, items = st["head"], st["items"]
         cn_n = sum(1 for it in items[:8] if is_china_news(it.get("title")))
-        if not (is_china_news(h.get("title")) or cn_n >= 2):
+        # 대표 제목이 중국 이야기이거나, 묶인 기사 절반 넘게가 중국 이야기일 때만 (한 건만 중국을 언급한 묶음은 빼요)
+        if not (is_china_news(h.get("title")) or (cn_n >= 2 and cn_n >= 0.5 * min(8, len(items)))):
             continue
         last = h.get("last") or h.get("time") or 0
         if not last or ts - last > 30 * 3600:
@@ -2441,7 +2471,9 @@ def china_rank(stories, index, ts, show=8, name_of=None, held_names=(), leads=()
     out = []
     lead_list = sorted(leads or [], key=lambda x: -(x.get("time") or 0))
     idf_all = news_idf([it.get("title", "") for g in groups for it in g["items"][:8]] + [x["title"] for x in lead_list]) if lead_list else None
-    lead_feats = [(news_feat(x["title"]), x) for x in lead_list]
+    # (글자 조각, 기사, 핵심 낱말, 주제) 를 한 번만 계산해 둬요 (기사 묶음 자체는 저장되니 건드리지 않아요)
+    lead_feats = [(news_feat(x["title"]), x, _key_tokens(x["title"] + " " + x.get("body", "")[:120]),
+                   _theme_of(x["title"] + " " + x.get("body", ""))) for x in lead_list]
     for g in groups:
         h = g["h"]
         text = " ".join(it.get("title", "") for it in [h] + g["items"][:8])
