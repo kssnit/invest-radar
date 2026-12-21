@@ -768,7 +768,7 @@
   function renderLiveBadge() {
     var b = $("liveBadge"), on = LIVE_AT && Date.now() - LIVE_AT < 90000, pon = PROXY_AT && Date.now() - PROXY_AT < 150000;
     var parts = [];
-    if (on) parts.push("국내 " + Math.round(LIVE_MS / 1000) + "초");
+    if (on) parts.push("국내 " + (liveBusy() ? Math.round(LIVE_MS / 1000) + "초" : "1분(장 밖)"));
     else if (LIVE_ERR && !pon) parts.push("국내 실시간 연결 안 됨");
     if (pon) parts.push("미국·환율 " + Math.round(proxyMs() / 1000) + "초");
     else if (PROXY && PROXY_ERR) parts.push("중계 서버 연결 안 됨");
