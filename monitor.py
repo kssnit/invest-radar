@@ -2423,19 +2423,19 @@ def match_leads(titles, lead_feats, idf, limit=4):
     fs = [news_feat(t) for t in titles[:8]]
     st_keys = set().union(*[_key_tokens(t) for t in titles[:8]]) if titles else set()
     st_theme = _theme_of(" ".join(titles[:8]))
-    out = []
+    strong, weak = [], []   # 제목이 비슷하거나 같은 주제인 기사를 먼저, 낱말만 겹치는 기사는 자리가 남을 때만
     for row in lead_feats:
         lf, it = row[0], row[1]
         lk, lth = (row[2], row[3]) if len(row) > 3 else (_key_tokens(it["title"] + " " + it.get("body", "")[:120]),
                                                           _theme_of(it["title"] + " " + it.get("body", "")))
         same = st_keys & lk
-        if (any(news_same_f(f, lf, idf) for f in fs)
-                or (st_theme and lth == st_theme and len(same) >= 2)
-                or (len(same) >= 3 and len(same) >= 0.3 * min(len(st_keys), len(lk)))):
-            out.append(it)
-            if len(out) >= limit:
+        if any(news_same_f(f, lf, idf) for f in fs) or (st_theme and lth == st_theme and len(same) >= 2):
+            strong.append(it)
+            if len(strong) >= limit:
                 break
-    return out
+        elif len(same) >= 3 and len(same) >= 0.3 * min(len(st_keys), len(lk)):
+            weak.append(it)
+    return (strong + weak)[:limit]
 
 
 def china_rank(stories, index, ts, show=8, name_of=None, held_names=(), leads=()):
@@ -2780,7 +2780,7 @@ def market_brief(idx_entries, now_obj, ts, held_names=(), prev=None):
         more = seen_lb.get(im["label"], 1) - 1
         add(v * min(1.0, 2.0 / tot), "중국 뉴스 · " + im["label"],
             f"{_trim(x['title'], 46)} ({x.get('n', 1)}곳" + (f" · 같은 주제 {more}건 더" if more else "")
-            + (f" · 확신 {im['conf']}" if im.get("conf") else "") + f"). {im['why']}")
+            + (f" · 확신 {im['conf']}" if im.get("conf") and im.get("conf") != "엇갈림" else "") + f"). {im['why']}")
     score = sum(f["p"] for f in F)
     F.sort(key=lambda f: -abs(f["p"]))
     notes = []

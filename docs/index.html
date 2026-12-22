@@ -1987,7 +1987,7 @@
   function impactChip(x) {
     var im = cnRead(x), cls = im.conf === "엇갈림" ? "mix" : im.dir > 0 ? "pos" : im.dir < 0 ? "neg" : "flat";
     return '<span class="imp ' + cls + '" title="' + esc(im.why) + '">' + (im.dir > 0 ? "한국에 ＋ " : im.dir < 0 ? "한국에 － " : "") + esc(im.label) +
-      (im.dir ? " · 확신 " + esc(im.conf || "보통") : "") + "</span>" + '<span class="imp-src">' + (im.read ? "본문 첫머리 " + im.read + "건 읽음" : "제목만 읽음") + "</span>";
+      (im.conf === "엇갈림" ? (String(im.label).indexOf("엇갈림") < 0 ? " · 시각 엇갈림" : "") : im.dir ? " · 확신 " + esc(im.conf || "보통") : "") + "</span>" + '<span class="imp-src">' + (im.read ? "본문 첫머리 " + im.read + "건 읽음" : "제목만 읽음") + "</span>";
   }
   function cnImpact(t) {
     t = String(t || "");
@@ -2062,7 +2062,7 @@
     cnn.forEach(function (c) {
       var more = (seenLb[c[1].label] || 1) - 1;
       add(c[2] * Math.min(1, 2 / tot), "중국 뉴스 · " + c[1].label, c[0].title + " (" + (c[0].n || 1) + "곳" + (more ? " · 같은 주제 " + more + "건 더" : "") +
-        (c[1].conf ? " · 확신 " + c[1].conf : "") + (c[1].read ? "" : " · 제목만 읽음") + "). " + c[1].why, { url: c[0].url });
+        (c[1].conf && c[1].conf !== "엇갈림" ? " · 확신 " + c[1].conf : "") + (c[1].read ? "" : " · 제목만 읽음") + "). " + c[1].why, { url: c[0].url });
     });
     var score = F.reduce(function (a, f) { return a + f.p; }, 0);
     F.sort(function (a, b) { return Math.abs(b.p) - Math.abs(a.p); });
