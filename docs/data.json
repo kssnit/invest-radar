@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-22T16:54:57+09:00",
+ "saved_at": "2026-12-22T17:45:58+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -47,6 +47,18 @@
    "level": "good",
    "held": false,
    "first_seen": "2026-12-22T07:39:15+09:00"
+  },
+  {
+   "id": "20261222000622",
+   "corp": "한화시스템",
+   "stock_code": "272210",
+   "title": "주요사항보고서(자기주식처분결정)",
+   "date": "2026-12-22",
+   "filer": "한화시스템",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261222000622",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-22T17:45:58+09:00"
   },
   {
    "id": "20261222000572",
@@ -2411,18 +2423,6 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-11-27T08:40:43+09:00"
-  },
-  {
-   "id": "20261127000021",
-   "corp": "삼성전자",
-   "stock_code": "005930",
-   "title": "임원ㆍ주요주주특정증권등소유상황보고서",
-   "date": "2026-11-27",
-   "filer": "김봉수",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261127000021",
-   "level": "info",
-   "held": true,
-   "first_seen": "2026-11-27T08:29:43+09:00"
   }
  ],
  "g2b": [
