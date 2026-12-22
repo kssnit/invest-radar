@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-22T16:46:57+09:00",
+ "saved_at": "2026-12-22T16:47:57+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -47,6 +47,18 @@
    "level": "good",
    "held": false,
    "first_seen": "2026-12-22T07:39:15+09:00"
+  },
+  {
+   "id": "20261222000564",
+   "corp": "한화시스템",
+   "stock_code": "272210",
+   "title": "특수관계인과의보험거래",
+   "date": "2026-12-22",
+   "filer": "한화시스템",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261222000564",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-22T16:47:57+09:00"
   },
   {
    "id": "20261222000560",
@@ -2411,18 +2423,6 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-11-27T08:17:42+09:00"
-  },
-  {
-   "id": "20261127000007",
-   "corp": "삼성전자",
-   "stock_code": "005930",
-   "title": "임원ㆍ주요주주특정증권등소유상황보고서",
-   "date": "2026-11-27",
-   "filer": "이윤수",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261127000007",
-   "level": "info",
-   "held": true,
-   "first_seen": "2026-11-27T08:14:42+09:00"
   }
  ],
  "g2b": [
