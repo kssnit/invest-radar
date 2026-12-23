@@ -2499,7 +2499,8 @@
     else if (osc <= -20) { v = "risk"; lead = "나쁜 뉴스는 없지만 사람이 지나치게 몰려 있어요. 과거 이런 종목은 며칠 뒤 시장보다 뒤처지는 경우가 많았어요."; }
     else if (fin && fin.g === "위험") { v = "risk"; lead = "회사 재무가 위험해 보여요(" + fin.why[0] + "). 재무부터 확인하세요."; }
     else if (hot) { v = "watch"; lead = "이미 많이 올랐거나 사람이 몰려 있어요. 지금 따라 사기보다 쉬어 가는지 보는 게 좋아요."; }
-    else { v = "watch"; lead = "뚜렷한 새 소식이 없어요. 지금 서둘러 들어갈 이유는 없어요."; }
+    else { v = "watch"; lead = ns < 0 && cons.some(function (x) { return /^(악재 뉴스|주의 공시)/.test(x); }) ? "걱정되는 소식이 있어요. 피할 만큼 뚜렷하진 않지만 서둘러 들어갈 때는 아니에요." :
+      ns > 0 && pros.some(function (x) { return /^호재/.test(x); }) ? "좋은 소식이 조금 있지만 아직 뚜렷하지 않아요. 더 지켜보세요." : "뚜렷한 새 소식이 없어요. 지금 서둘러 들어갈 이유는 없어요."; }
     return { verdict: v, score: score, lead: lead, pros: pros.slice(0, 8), cons: cons.slice(0, 8), strong: false, stories: stories.filter(function (s) { return s.level !== "info"; }).slice(0, 5), top: stories[0] || null };
   }
 
