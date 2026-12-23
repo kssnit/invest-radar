@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-23T15:37:14+09:00",
+ "saved_at": "2026-12-23T15:39:14+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -59,6 +59,18 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-12-23T09:33:41+09:00"
+  },
+  {
+   "id": "20261223000481",
+   "corp": "한화솔루션",
+   "stock_code": "009830",
+   "title": "특수관계인과의내부거래",
+   "date": "2026-12-23",
+   "filer": "한화솔루션",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261223000481",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-23T15:39:14+09:00"
   },
   {
    "id": "20261223000476",
@@ -2411,18 +2423,6 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-11-27T14:57:45+09:00"
-  },
-  {
-   "id": "20261127001233",
-   "corp": "삼성전자",
-   "stock_code": "005930",
-   "title": "[기재정정]임원ㆍ주요주주특정증권등소유상황보고서",
-   "date": "2026-11-27",
-   "filer": "이응규",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261127001233",
-   "level": "info",
-   "held": true,
-   "first_seen": "2026-11-27T14:47:45+09:00"
   }
  ],
  "g2b": [
