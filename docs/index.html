@@ -2067,6 +2067,11 @@
     });
     out.forEach(function (h) { h.r = normName(h.full) === nq || normName(h.name) === nq || normName(h.tick) === nq ? 0 : h.et === "stock" ? 1 : 2; });
     out.sort(function (a, b) { return a.r - b.r || a.i - b.i; });
+    if (/^[\x20-\x7e]+$/.test(q)) {   // 영문은 티커나 단어의 앞부분이 맞는 것만 (AMD 를 찾을 때 Camden 은 빼요)
+      var lq = q.toLowerCase().trim(), fit = out.filter(function (h) {
+        return h.r === 0 || h.tick.toLowerCase().indexOf(lq) === 0 || (" " + h.full.toLowerCase().replace(/[(\[&/·-]/g, " ")).indexOf(" " + lq) >= 0 || /[가-힣]/.test(h.name) && h.full.toLowerCase().indexOf(lq) >= 0; });
+      if (fit.length) out = fit;
+    }
     return { list: out, other: Object.keys(other).length };
   }
   // 오타: 글자를 자음·모음으로 풀어 비슷한 정도를 재요 (삼성전지 ≈ 삼성전자)
@@ -2293,7 +2298,11 @@
   // --- 판정: 봇의 진입 검토·지켜보기·위험 기준 그대로. 뉴스가 뚜렷하지 않을 때만 가격 흐름으로 말해 줘요
   function cut(s, n) { s = String(s || ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
   function verdictOf(e, stories, info) {
-    var ns = stories.reduce(function (a, s) { return a + s.pts; }, 0), ol = e.outlook || {}, osc = ol.score || 0, ind = e.ind || {}, rsi = ind.rsi, pros = [], cons = [];
+    // 평범한 기사(호재도 악재도 아닌)는 아무리 많아도 1점까지만. 큰 회사는 기사가 많아서, 쌓인 것만으로 '좋은 뉴스'가 되면 안 돼요
+    var plain = 0, ns = 0;
+    stories.forEach(function (s) { if (s.level === "info") plain += s.pts; else ns += s.pts; });
+    ns += Math.min(1, plain);
+    var ol = e.outlook || {}, osc = ol.score || 0, ind = e.ind || {}, rsi = ind.rsi, pros = [], cons = [];
     stories = stories.slice().sort(function (a, b) { return Math.abs(b.pts) - Math.abs(a.pts); });
     function line(s, a, b) { return (s.dart ? a : b) + ": " + cut(s.title, 46) + (s.n > 1 ? " (" + s.n + "곳 보도)" : ""); }
     stories.filter(function (s) { return s.level === "good"; }).slice(0, 2).forEach(function (s) { pros.push(line(s, "호재 공시", "호재 뉴스")); });
