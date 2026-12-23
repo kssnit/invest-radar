@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-23T16:05:26+09:00",
+ "saved_at": "2026-12-23T16:08:26+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -71,6 +71,30 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-12-23T09:33:41+09:00"
+  },
+  {
+   "id": "20261223000564",
+   "corp": "한화에어로스페이스",
+   "stock_code": "012450",
+   "title": "약관에의한금융거래시계열금융회사의거래상대방의공시",
+   "date": "2026-12-23",
+   "filer": "한화에어로스페이스",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261223000564",
+   "level": "info",
+   "held": false,
+   "first_seen": "2026-12-23T16:08:26+09:00"
+  },
+  {
+   "id": "20261223000557",
+   "corp": "한화에어로스페이스",
+   "stock_code": "012450",
+   "title": "약관에의한금융거래시계열금융회사의거래상대방의공시",
+   "date": "2026-12-23",
+   "filer": "한화에어로스페이스",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261223000557",
+   "level": "info",
+   "held": false,
+   "first_seen": "2026-12-23T16:08:26+09:00"
   },
   {
    "id": "20261223000545",
@@ -2399,30 +2423,6 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-11-27T16:29:45+09:00"
-  },
-  {
-   "id": "20261127001584",
-   "corp": "현대무벡스",
-   "stock_code": "319400",
-   "title": "임원ㆍ주요주주특정증권등소유상황보고서",
-   "date": "2026-11-27",
-   "filer": "현대엘리베이터",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261127001584",
-   "level": "info",
-   "held": true,
-   "first_seen": "2026-11-27T15:59:45+09:00"
-  },
-  {
-   "id": "20261127001570",
-   "corp": "현대무벡스",
-   "stock_code": "319400",
-   "title": "주식등의대량보유상황보고서(일반)",
-   "date": "2026-11-27",
-   "filer": "현대엘리베이터",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261127001570",
-   "level": "info",
-   "held": true,
-   "first_seen": "2026-11-27T15:55:45+09:00"
   }
  ],
  "g2b": [
