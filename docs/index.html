@@ -2961,11 +2961,11 @@
     if (sell.length) h += '<section class="nsec"><h2>빠질지 볼 종목 <span class="cnt">보유 ' + sell.length + "</span></h2>" +
       '<p class="sub">많이 올랐거나, 고점에서 막 꺾였거나, 매수가 아래로 내려간 보유 종목이에요. 팔 이유와 들고 갈 이유를 나란히 보여드려요. 카드를 누르면 그래프와 자세한 이유가 나와요.</p><div class="picks">' + sell.map(sellCard).join("") + "</div></section>";
     h += '<section class="nsec"><h2>들어갈지 볼 종목 <span class="cnt">' + buy.length + "</span></h2>" +
-      '<p class="sub">시장 전체 공시(1분마다)와 경제 뉴스(2분마다)를 읽고, 아직 안 산 종목 가운데 좋은 소식이 있으면서 <b>아직 사람이 지나치게 몰리지 않은 곳</b>만 골랐어요. 재무가 위험한 회사는 빼요. ⚡는 장중에 바로 알림이 간 강한 신호예요.</p>' +
+      '<p class="sub">시장 전체 공시(1분마다)와 경제 뉴스(2분마다)를 읽고, 아직 안 산 종목 가운데 ' + (newBot() ? "좋은 소식이 있으면서 <b>아직 사람이 지나치게 몰리지 않은 곳</b>만 골랐어요. 재무가 위험한 회사는 빼요." : "좋은 소식과 가격 흐름이 같이 좋은 곳만 골랐어요.") + ' ⚡는 장중에 바로 알림이 간 강한 신호예요.</p>' +
       (buy.length ? '<div class="picks">' + buy.map(pickCard).join("") + "</div>" : '<div class="calm">지금은 조건을 넘은 종목이 없어요. 서둘러 들어가지 않아도 되는 때예요.</div>') + "</section>";
     h += chinaSection(N);
     if (wl.length) h += '<section class="nsec"><h2>지켜볼 종목 <span class="cnt">' + wl.length + "</span></h2>" +
-      '<p class="sub">좋은 뉴스는 있지만 이미 사람이 몰렸거나, 재무가 위험하거나, 아직 확인이 덜 된 곳이에요.</p><div class="wlist">' + wl.map(watchRow).join("") + "</div></section>";
+      '<p class="sub">' + (newBot() ? "좋은 뉴스는 있지만 이미 사람이 몰렸거나, 재무가 위험하거나, 아직 확인이 덜 된 곳이에요." : "좋은 뉴스는 있지만 이미 많이 올랐거나 가격이 아직 따라오지 않았어요.") + '</p><div class="wlist">' + wl.map(watchRow).join("") + "</div></section>";
     if (stories.length) h += '<section class="nsec"><h2>많이 보도된 소식</h2><p class="sub">같은 내용의 기사는 한 건으로 묶었어요. 숫자는 보도한 매체 수예요.</p>' +
       '<ul class="stories">' + stories.map(storyRow).join("") + "</ul></section>";
     var sc = N.scan || {}, ru = N.rules || {};
@@ -2991,7 +2991,7 @@
     (N.sell || []).forEach(function (x) { if (x.code === code) out.sell = x; });
     (N.buy || []).concat(N.watch || [], N.risk || []).forEach(function (x) { if (x.code === code) out.pick = x; });
     var f = FIND.cards[code] || (e.rc && FIND.cards[e.rc]);
-    if (f && f._find && !out.pick && !out.sell) out.pick = f;   // 검색해서 분석한 종목
+    if (f && f._find && (!out.pick || !newBot()) && !out.sell) out.pick = f;   // 검색해서 분석한 종목
     return out;
   }
   function newsRows(list) {
@@ -3136,7 +3136,9 @@
     return h + '<p class="pfoot">재무제표는 며칠 안의 주가를 맞히는 신호가 아니에요. 위험한 회사를 거르고(진입 검토 제외) 점수를 조금 더하거나 빼는 데 써요.' + (us ? "" : " 금융회사는 빚이 많은 게 정상이라 부채비율을 보지 않아요.") + "</p></section>";
   }
   function mindRow(p) {   // 카드 한 줄: 심리 · 거래 · 재무
-    var e = bySym(p.code), c = e && !e.missing ? e._ch || chOf(e) : null, f = e && !e.missing ? finOf(e) : null, h = [];
+    var e = bySym(p.code);
+    if (p._find && e && !e._ch && !e.ch) SRCH_E.forEach(function (x) { if (x.code === p.code) e = x; });   // 봇이 예전 버전이면 검색해서 계산한 값으로
+    var c = e && !e.missing ? e._ch || chOf(e) : null, f = e && !e.missing ? finOf(e) : null, h = [];
     if (c && c.t != null) h.push('<span class="mi ' + tempCls(c.t) + '" title="투자 심리 온도: 높을수록 사람이 몰려 있어요">심리 <b class="num">' + c.t + "°</b> " + tempWord(c.t) + "</span>");
     if (c && c.turn != null) h.push('<span class="mi ' + (mktOfEntry(e) === "kr" && !isFund(e) && c.turn >= 5 ? "hot" : "mid") + '" title="최근 닷새 하루 평균 거래된 주식의 비율">하루 거래 <b class="num">' + c.turn.toFixed(1) + "%</b></span>");
     if (f) h.push('<span class="mi ' + ({ "좋음": "good", "위험": "hot", "주의": "warm" }[f.g] || "mid") + '" title="' + esc(f.when) + ' 재무제표">재무 <b>' + f.g + "</b></span>");
