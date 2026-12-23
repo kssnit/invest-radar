@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-23T15:49:14+09:00",
+ "saved_at": "2026-12-23T15:59:16+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -59,6 +59,18 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-12-23T09:33:41+09:00"
+  },
+  {
+   "id": "20261223000523",
+   "corp": "한화에어로스페이스",
+   "stock_code": "012450",
+   "title": "특수관계인과의내부거래",
+   "date": "2026-12-23",
+   "filer": "한화에어로스페이스",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261223000523",
+   "level": "info",
+   "held": false,
+   "first_seen": "2026-12-23T15:59:16+09:00"
   },
   {
    "id": "20261223000481",
@@ -2411,18 +2423,6 @@
    "level": "good",
    "held": true,
    "first_seen": "2026-11-27T15:05:45+09:00"
-  },
-  {
-   "id": "20261127001284",
-   "corp": "삼성전자",
-   "stock_code": "005930",
-   "title": "임원ㆍ주요주주특정증권등소유상황보고서",
-   "date": "2026-11-27",
-   "filer": "하찬효",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261127001284",
-   "level": "info",
-   "held": true,
-   "first_seen": "2026-11-27T14:57:45+09:00"
   }
  ],
  "g2b": [
