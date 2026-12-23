@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-23T12:52:06+09:00",
+ "saved_at": "2026-12-23T14:23:05+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -35,6 +35,18 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-12-23T09:33:41+09:00"
+  },
+  {
+   "id": "20261223000337",
+   "corp": "LIG D&A",
+   "stock_code": "079550",
+   "title": "[기재정정]주요사항보고서(자본으로인정되는채무증권발행결정)",
+   "date": "2026-12-23",
+   "filer": "LIG디펜스앤에어로스페이스",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261223000337",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-23T14:23:05+09:00"
   },
   {
    "id": "20261222800003",
@@ -2411,18 +2423,6 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-11-27T11:16:43+09:00"
-  },
-  {
-   "id": "20261127000388",
-   "corp": "삼성전자",
-   "stock_code": "005930",
-   "title": "임원ㆍ주요주주특정증권등소유상황보고서",
-   "date": "2026-11-27",
-   "filer": "문창성",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261127000388",
-   "level": "info",
-   "held": true,
-   "first_seen": "2026-11-27T10:24:43+09:00"
   }
  ],
  "g2b": [
