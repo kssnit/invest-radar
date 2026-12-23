@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-23T14:34:07+09:00",
+ "saved_at": "2026-12-23T14:48:07+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -24,6 +24,18 @@
   }
  },
  "dart": [
+  {
+   "id": "20261223800388",
+   "corp": "한화시스템",
+   "stock_code": "272210",
+   "title": "단일판매ㆍ공급계약체결",
+   "date": "2026-12-23",
+   "filer": "한화시스템",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261223800388",
+   "level": "good",
+   "held": true,
+   "first_seen": "2026-12-23T14:48:07+09:00"
+  },
   {
    "id": "20261223800117",
    "corp": "카카오",
@@ -2411,18 +2423,6 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-11-27T12:47:44+09:00"
-  },
-  {
-   "id": "20261127000563",
-   "corp": "현대차",
-   "stock_code": "005380",
-   "title": "대규모기업집단현황공시[분기별공시(대표회사용)]",
-   "date": "2026-11-27",
-   "filer": "현대자동차",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261127000563",
-   "level": "info",
-   "held": true,
-   "first_seen": "2026-11-27T11:16:43+09:00"
   }
  ],
  "g2b": [
