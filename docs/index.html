@@ -329,6 +329,7 @@
   .whyp .news li { border-top: 1px solid var(--line); }
   .whyp .news li:first-child { border-top: 0; }
   .whyp .news a, .whyp .news div.nr { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; padding: 9px 2px; }
+  .whyp .news .tag { align-self: start; }
   .whyp .news a:hover .st { text-decoration: underline; text-underline-offset: 3px; }
   .whyp .news .st { font-size: 13.8px; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
   .whyp .news .sm { grid-column: 2; font-size: 12px; color: var(--ink-3); }
@@ -490,6 +491,41 @@
     background: var(--panel-2); color: var(--ink-2); border: 1px solid var(--line); }
   .chip.pro, .chip.h { background: rgba(52, 199, 123, .1); border-color: rgba(52, 199, 123, .3); color: #7fe0ad; }
   .chip.con { background: rgba(255, 107, 138, .09); border-color: rgba(255, 107, 138, .3); color: #ff9db3; }
+  .mind { display: flex; flex-wrap: wrap; gap: 6px; }
+  .mi { font-size: 12px; color: var(--ink-2); background: var(--bg-2); border: 1px solid var(--line); border-radius: 7px; padding: 2px 8px; white-space: nowrap; }
+  .mi b { color: var(--ink); }
+  .mi.hot { border-color: rgba(255, 107, 138, .4); color: #ff9db3; } .mi.hot b { color: #ff9db3; }
+  .mi.warm { border-color: rgba(242, 169, 59, .4); color: #f6c071; } .mi.warm b { color: #f6c071; }
+  .mi.cold { border-color: rgba(110, 168, 255, .4); color: #9cc4ff; } .mi.cold b { color: #9cc4ff; }
+  .mi.good { border-color: rgba(52, 199, 123, .4); color: #7fe0ad; } .mi.good b { color: #7fe0ad; }
+  .temp { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; align-items: center; margin: 2px 0 12px; }
+  .temp .tnum { grid-row: 1 / 3; display: flex; flex-direction: column; line-height: 1.2; }
+  .temp .tnum b { font-size: 28px; font-weight: 800; letter-spacing: -.02em; }
+  .temp .tnum span { font-size: 12.5px; font-weight: 700; color: var(--ink-2); }
+  .temp.hot .tnum b, .temp.hot .tnum span { color: #ff8ea6; } .temp.warm .tnum b, .temp.warm .tnum span { color: var(--warn); } .temp.cold .tnum b, .temp.cold .tnum span { color: #9cc4ff; }
+  .tbar { position: relative; height: 9px; border-radius: 9px; background: linear-gradient(90deg, #3d6fb8 0%, #4a5f86 30%, #5a6684 55%, #b98a3a 72%, #d9536c 90%); }
+  .tbar i { position: absolute; top: -4px; width: 5px; height: 17px; margin-left: -2.5px; border-radius: 3px; background: #fff; box-shadow: 0 0 0 2px var(--panel); }
+  .tlab { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--ink-3); }
+  .whyp ul.plain { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; font-size: 13.5px; line-height: 1.6; color: var(--ink-2); }
+  .whyp ul.plain li { position: relative; padding-left: 13px; word-break: keep-all; overflow-wrap: anywhere; }
+  .whyp ul.plain li::before { content: ""; position: absolute; left: 1px; top: .68em; width: 5px; height: 5px; border-radius: 50%; background: var(--ink-3); }
+  .whyp ul.plain li.pos::before { background: var(--good); } .whyp ul.plain li.neg::before { background: #ff8ea6; }
+  .whyp ul.plain b { color: var(--ink); }
+  .pfoot { margin: 11px 0 0; font-size: 12px; line-height: 1.6; color: var(--ink-3); word-break: keep-all; }
+  .ev { display: inline-block; font-size: 12px; color: var(--ink-3); }
+  .lvls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 12px; }
+  .lvls div { background: var(--bg-2); border: 1px solid var(--line); border-radius: 11px; padding: 9px 12px; min-width: 0; }
+  .lvls dt { font-size: 12px; color: var(--ink-3); } .lvls dd { margin: 2px 0 0; font-size: 13px; color: var(--ink-2); } .lvls dd b { font-size: 15px; color: var(--ink); }
+  .lvls small { display: block; font-size: 12px; color: var(--ink-3); }
+  .whyp ul.shapes { list-style: none; margin: 0; padding: 0; }
+  .shapes li { border-top: 1px solid var(--line); padding: 9px 0; } .shapes li:last-child { padding-bottom: 0; }
+  .shapes b { font-size: 13.8px; } .shapes li > div { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .shapes p { margin: 2px 0; font-size: 13.2px; line-height: 1.55; color: var(--ink-2); word-break: keep-all; }
+  .shapes .ev b { font-size: 12px; }
+  .fins { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin: 0 0 12px; }
+  .fins div { background: var(--bg-2); border: 1px solid var(--line); border-radius: 11px; padding: 8px 11px; min-width: 0; }
+  .fins dt { font-size: 12px; color: var(--ink-3); } .fins dd { margin: 1px 0 0; font-size: 14.5px; font-weight: 750; overflow-wrap: anywhere; }
+  .fins small { font-size: 11.5px; color: var(--ink-3); }
   .chip.s { background: rgba(242, 169, 59, .1); border-color: rgba(242, 169, 59, .32); color: #f6c071; }
   .why li .nt { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
   .c-buy { font-size: 12.5px; color: var(--ink-3); margin-top: -4px; }
@@ -1214,6 +1250,15 @@
       var yb = Y(base);
       s += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yb + '" y2="' + yb + '" stroke="#5a6f96" stroke-width="1" stroke-dasharray="3 4"/>';
     }
+    var VH = null, dayMs = function (x) { return Date.UTC(Math.floor(x / 10000), Math.floor(x / 100) % 100 - 1, x % 100); };
+    if (!intraday && e.code && entH(e)) {   // 거래량 막대 (오른 날 빨강, 내린 날 파랑)
+      VH = withNow(entH(e), e);
+      var vis = [], vm = 0, bw;
+      VH.d.forEach(function (x, i) { var t = dayMs(x); if (t >= t0 && t <= t1 && VH.v[i] > 0) { vis.push([t, VH.v[i], i ? VH.c[i] - VH.c[i - 1] : 0]); vm = Math.max(vm, VH.v[i]); } });
+      bw = Math.max(1, Math.min(7, (W - padL - padR) / Math.max(1, vis.length) * 0.62));
+      vis.forEach(function (x) { var hh = x[1] / vm * (H - padT - padB) * 0.2; s += '<rect x="' + Math.max(padL, X(x[0]) - bw / 2).toFixed(1) + '" y="' + (H - padB - hh).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hh.toFixed(1) + '" fill="' + (x[2] > 0 ? "#ff5b68" : x[2] < 0 ? "#3d95ff" : "#7f93b8") + '" opacity=".42"/>'; });
+      if (!vis.length) VH = null;
+    }
     var line = pts.map(function (p, i) { return (i ? "L" : "M") + X(p.t).toFixed(1) + " " + Y(p.v).toFixed(1); }).join("");
     s += '<path d="' + line + "L" + X(last.t).toFixed(1) + " " + (H - padB) + "L" + X(pts[0].t).toFixed(1) + " " + (H - padB) + 'Z" fill="url(#' + id + ')"/>';
     s += '<path d="' + line + '" fill="none" stroke="' + col + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
@@ -1224,7 +1269,13 @@
       s += '<circle cx="' + xx + '" cy="' + yy + '" r="2.5" fill="#e8eef8"/>';
       s += '<text x="' + xx + '" y="' + (above ? yy - 8 : yy + 16) + '" fill="#c9d5ea" font-size="11.5" text-anchor="' + anchor + '">' + label + " " + fmt(p.v, d) + "</text>";
     }
+    if (VH) {
+      var ma = VH.c.map(function (_, i) { return i >= 19 ? smaOf(VH.c.slice(0, i + 1), 20) : null; }), mp = "";
+      VH.d.forEach(function (x, i) { var t = dayMs(x); if (t >= t0 && t <= t1 && ma[i] != null && ma[i] > ylo && ma[i] < yhi) mp += (mp ? "L" : "M") + X(t).toFixed(1) + " " + Y(ma[i]).toFixed(1); });
+      s += '<path d="' + mp + '" fill="none" stroke="#f2c14e" stroke-width="1.3" stroke-dasharray="4 3" opacity=".85"/>';
+    }
     if (iHi !== iLo) { mark(iHi, "최고", true); mark(iLo, "최저", false); }
+    if (VH) s += '<g font-size="11"><rect x="' + padL + '" y="4" width="9" height="9" rx="2" fill="#7f93b8" opacity=".6"/><text x="' + (padL + 14) + '" y="12.5" fill="#8a9bb8">거래량</text><line x1="' + (padL + 58) + '" x2="' + (padL + 74) + '" y1="9" y2="9" stroke="#f2c14e" stroke-width="1.5" stroke-dasharray="4 3"/><text x="' + (padL + 79) + '" y="12.5" fill="#8a9bb8">20일 평균선</text></g>';
     // 마지막 값 꼬리표
     var yl = Y(last.v);
     s += '<circle cx="' + X(last.t) + '" cy="' + yl + '" r="3.5" fill="' + col + '" stroke="#0f1b31" stroke-width="2"/>';
@@ -1487,11 +1538,11 @@
         "<div><dt>60일선</dt><dd class=\"num\">" + fmt(ind.ma60, d) + "</dd></div>" +
         "<div><dt>거래량 (20일 평균)</dt><dd class=\"num\">" + bigCount(e.vol) + ' <span style="color:var(--ink-3);font-weight:500">(' + bigCount(e.vol20) + ")</span></dd></div>" +
         (ind.score != null ? '<div class="wide">' + meterHTML(ind.score) + "</div>" : "") +
-        (e.outlook ? '<div class="wide"><dt>1~2일 전망</dt><dd>' + outlookHTML(e) + '<ul class="olf">' + e.outlook.factors.map(function (f) {
+        (e.outlook ? '<div class="wide"><dt>' + olName(e) + '</dt><dd>' + outlookHTML(e) + '<ul class="olf">' + e.outlook.factors.map(function (f) {
           return '<li><span class="pt ' + (f.p > 0 ? "up" : "down") + '">' + (f.p > 0 ? "+" : "") + f.p + '</span><span><span class="t">' + esc(f.t) + "</span>" + esc(f.why) + "</span></li>";
         }).join("") + '</ul><div class="olrec">' + esc(olRecord(e.code)) + "</div></dd></div>" : "") +
         (sl.length ? '<div class="wide"><dt style="display:flex;gap:8px">신호와 이유<span class="sig-legend">▲ 긍정 · ▼ 부정 · ! 주의 · ◎ 관심</span></dt><dd><ul class="siglist">' +
-          sl.map(function (x) { return "<li>" + sigChip(x, true) + "<span>" + esc(x.why) + "</span></li>"; }).join("") + "</ul></dd></div>" : "");
+          sl.map(function (x) { return "<li>" + sigChip(x, true) + "<span>" + esc(x.why) + "</span></li>"; }).join("") + '</ul><p class="pfoot">평균선·MACD·RSI는 지금 어떤 모양인지 알려줄 뿐이에요. 과거 시험에서 앞날을 맞히지 못해, 들어갈지·빠질지 점수에는 넣지 않아요.</p></dd></div>' : "");
     }
   }
 
@@ -1529,9 +1580,9 @@
     if (ols.length) {
       var ou = ols.filter(function (x) { return x.outlook.dir === "up"; }), od = ols.filter(function (x) { return x.outlook.dir === "down"; });
       var best = ols.slice().sort(function (a, b) { return b.outlook.score - a.outlook.score; });
-      li.push(["전망", "보유 1~2일: <b class=\"up\">상승 쪽 " + ou.length + "</b> · <b class=\"down\">하락 쪽 " + od.length + "</b> · 중립 " + (ols.length - ou.length - od.length) +
-        (best[0].outlook.score >= 10 ? "<br>가장 강한 종목 " + esc(best[0].name) + ' <span class="up">+' + best[0].outlook.score + "</span>" : "") +
-        (best[best.length - 1].outlook.score <= -10 ? "<br>가장 약한 종목 " + esc(best[best.length - 1].name) + ' <span class="down">' + best[best.length - 1].outlook.score + "</span>" : "")]);
+      li.push(["전망", "보유 " + (newBot() ? "1~5일" : "1~2일") + ": <b class=\"up\">상승 쪽 " + ou.length + "</b> · <b class=\"down\">하락 쪽 " + od.length + "</b> · 중립 " + (ols.length - ou.length - od.length) +
+        (best[0].outlook.score >= 8 ? "<br>가장 강한 종목 " + esc(best[0].name) + ' <span class="up">+' + best[0].outlook.score + "</span>" : "") +
+        (best[best.length - 1].outlook.score <= -8 ? "<br>가장 약한 종목 " + esc(best[best.length - 1].name) + ' <span class="down">' + best[best.length - 1].outlook.score + "</span>" : "")]);
     }
     var hot = [], cold = [];
     ((MARKET && MARKET.stocks) || []).forEach(function (s) { var r = s.ind && s.ind.rsi; if (r >= 70) hot.push(s.name); else if (r != null && r <= 30) cold.push(s.name); });
@@ -1614,6 +1665,10 @@
     if (m.vol && m.vol20 && m.vol / m.vol20 >= 1.8) {
       out.push({ k: "warn", t: "거래량 급증", why: "오늘 거래량 " + bigCount(m.vol) + "주가 최근 20일 평균 " + bigCount(m.vol20) + "주의 " + fmt(m.vol / m.vol20, 1) + "배예요. 관심이 크게 몰렸다는 뜻이라 가격이 어느 쪽으로든 크게 움직일 수 있어요." });
     }
+    var c = m._ch || m.ch || {}, kr = mktOfEntry(m) === "kr" && !isFund(m), fin = m.code ? finOf(m) : null;
+    if (kr && c.turn >= 5) out.push({ k: "warn", t: "거래 과열", why: "최근 닷새 동안 하루 평균 전체 주식의 " + c.turn.toFixed(1) + "%가 거래됐어요. 과거 5%를 넘긴 종목은 5일 뒤 시장보다 평균 2.2% 뒤처졌어요." });
+    if (kr && c.t >= 80) out.push({ k: "warn", t: "심리 과열", why: "투자 심리 온도가 " + c.t + "도예요. 과거 80도를 넘긴 종목은 5일 뒤 시장보다 평균 1.5% 뒤처졌어요." });
+    if (fin && fin.g !== "보통") out.push({ k: fin.g === "좋음" ? "pos" : fin.g === "위험" ? "neg" : "warn", t: "재무 " + fin.g, why: fin.items.filter(function (x) { return x[0] === (fin.g === "좋음" ? "pos" : "neg"); }).map(function (x) { return x[3]; }).join(" ") });
     if (m.hi52 && m.lo52 && m.hi52 > m.lo52 && p != null) {
       var rl = rangeLabel(m);
       if (p >= m.hi52 * 0.98) out.push({ k: "pos", t: rl + " 고점 근처", why: "현재가 " + P(p) + "가 " + rl + " 최고가 " + P(m.hi52) + "에 2% 이내로 붙어 있어요. 사는 힘이 강하다는 뜻이지만, 고점에서는 차익 실현 매물도 나오기 쉬워요." });
@@ -1625,18 +1680,21 @@
     var kk = SIG_KIND[sg.k] || SIG_KIND.neu;
     return '<span class="sig ' + sg.k + '"' + (plain ? "" : ' tabindex="0" data-tip="' + esc(JSON.stringify({ k: sg.k, t: sg.t, why: sg.why })) + '"') + "><b>" + kk[0] + "</b>" + esc(sg.t) + "</span>";
   }
-  // ---------- 1~2일 전망 (봇이 신호·뉴스·공시·시장 분위기를 합친 점수)
+  // ---------- 1~5일 전망 (봇이 시험을 통과한 심리·거래량 신호와 뉴스·공시를 합친 점수)
   var OL_KIND = { up: "pos", down: "neg", flat: "neu" };
+  function newBot() { return !!(MARKET && MARKET.outlook_stats && MARKET.outlook_stats.ver >= 2); }
+  function olName(e) { return newBot() || e._srch ? "1~5일 전망" : "1~2일 전망"; }
   function olRecord(code) {
     var st = (MARKET && MARKET.outlook_stats) || {}, me = st[code], all = st.all;
+    if (!newBot()) return "예전 방식의 전망이에요. 휴대폰에서 radar update 를 하면, 과거 시험을 통과한 신호만 쓰는 새 방식으로 바뀌어요.";
     function pc(a) { return Math.round(a[0] / a[1] * 100) + "%"; }
     var parts = [];
     if (SRCH_E.some(function (x) { return x.code === code; }) && !me)
       return all && all[1] >= 5 ? "봇이 보는 종목 전체의 전망 적중 기록: " + all[1] + "번 중 " + all[0] + "번 (" + pc(all) + "). 검색한 종목은 따로 채점하지 않아요." : "검색한 종목의 전망은 따로 채점하지 않아요.";
     if (me && me[1] >= 5) parts.push("이 종목은 지난 " + me[1] + "번 중 " + me[0] + "번 맞았어요 (" + pc(me) + ")");
     if (all && all[1] >= 5) parts.push("전체 " + all[1] + "번 중 " + all[0] + "번 (" + pc(all) + ")");
-    if (!parts.length) return "적중 기록을 쌓는 중이에요" + (st.pending ? " (채점 대기 " + st.pending + "건)" : "") + ". 장 마감마다 전망을 기록하고 2거래일 뒤 종가로 맞았는지 채점해요.";
-    return "적중 기록: " + parts.join(" · ") + ". 2거래일 뒤 종가 기준, 중립 제외.";
+    if (!parts.length) return "적중 기록을 쌓는 중이에요" + (st.pending ? " (채점 대기 " + st.pending + "건)" : "") + ". 장 마감마다 전망을 기록하고, 5거래일 뒤 시장(코스피·S&P 500·상해종합)보다 나았는지로 채점해요.";
+    return "적중 기록: " + parts.join(" · ") + ". 5거래일 뒤 시장보다 나았는지로 채점, 중립 제외.";
   }
   function olFactorsText(ol) {
     return ol.factors.map(function (f) { return (f.p > 0 ? "+" : "") + f.p + "  " + f.t + ": " + f.why; }).join("\n");
@@ -1645,9 +1703,9 @@
     var ol = m.outlook;
     if (!ol) return "";
     var arrow = ol.dir === "up" ? "▲ " : ol.dir === "down" ? "▼ " : "― ";
-    var tip = esc(JSON.stringify({ k: OL_KIND[ol.dir], kl: "1~2일 전망", t: ol.label + " " + (ol.score > 0 ? "+" : "") + ol.score,
+    var tip = esc(JSON.stringify({ k: OL_KIND[ol.dir], kl: olName(m), t: ol.label + " " + (ol.score > 0 ? "+" : "") + ol.score,
       why: olFactorsText(ol), foot: olRecord(m.code) }));
-    return '<div class="olk ' + ol.dir + '" tabindex="0" data-tip="' + tip + '"><span class="lbl">1~2일 전망</span><b>' + arrow + esc(ol.label) + "</b>" +
+    return '<div class="olk ' + ol.dir + '" tabindex="0" data-tip="' + tip + '"><span class="lbl">' + olName(m) + '</span><b>' + arrow + esc(ol.label) + "</b>" +
       '<span class="sc num">' + (ol.score > 0 ? "+" : "") + ol.score + " · 근거 " + ol.agree[0] + "/" + ol.agree[1] + "</span></div>";
   }
   function sigsHTML(m) {
@@ -1980,9 +2038,9 @@
       '<div class="p-top">' + (p.verdict === "buy" && !p._find && unseen(p, "pick") ? '<span class="newdot" title="아직 안 본 종목"></span>' : "") +
       '<span class="vtag ' + esc(p.verdict) + '">' + (p.strong ? "⚡ " : "") + word + '</span><span class="p-name">' + esc(p.name) + '</span><span class="tag' + (p.mkt === "cn" ? " cn" : "") + '">' + mktWord(p.mkt) + "</span>" +
       (p.et && p.et !== "stock" ? '<span class="tag">' + esc(p.et.toUpperCase()) + "</span>" : "") + (p.held ? '<span class="tag held">보유</span>' : "") +
-      '<span class="p-score" title="뉴스 점수와 가격 흐름 점수를 합친 값 (-100~100)">점수 <b class="num">' + (p.score > 0 ? "+" : "") + p.score + "</b></span></div>" +
+      '<span class="p-score" title="뉴스·공시 점수에 심리·거래량과 재무를 더한 값 (-100~100)">점수 <b class="num">' + (p.score > 0 ? "+" : "") + p.score + "</b></span></div>" +
       '<div class="p-price"><b class="num' + flashCls("pp:" + p.code, p.price) + '">' + fmtP(e, p.price) + "</b>" + pctHTML(p) + miniSpark(p.spark) + "</div>" +
-      '<p class="p-lead">' + esc(p.lead) + "</p>" + (p.verdict === "risk" ? con + pro : pro + con) +
+      mindRow(p) + '<p class="p-lead">' + esc(p.lead) + "</p>" + (p.verdict === "risk" ? con + pro : pro + con) +
       (link ? '<a class="p-news" href="' + esc(link) + '" target="_blank" rel="noopener"><span class="tag news">' + (p.source === "DART 공시" ? "공시" : "기사") + '</span><span class="t">' + esc(p.title) +
         '</span><span class="n">' + (p.n > 1 ? p.n + "곳 보도" : esc(p.source || "")) + "</span></a>" : "") +
       "</article>";
@@ -2138,51 +2196,160 @@
     if (parts.length) o.score = Math.round(parts.reduce(function (a, b) { return a + b; }, 0) / 4 * 100);
     return o;
   }
-  function avgPct(keys) { var v = keys.map(function (k) { var e = pick1(k); return e ? e.pct : null; }).filter(function (x) { return x != null; }); return v.length ? v.reduce(function (a, b) { return a + b; }, 0) / v.length : null; }
   function sgn(v, d) { return (v > 0 ? "+" : "") + Number(v).toFixed(d); }
-  function outlookOf(e, cl, stories, inverse) {
-    var ind = e.ind || {}, p = e.price, F = [];
-    function P(v) { return fmtP(e, v); }
+  // --- 투자 심리·거래량·차트 (봇의 chart_read·sent_factors 와 같은 계산)
+  // 과거 시험: 국내는 한국거래소 전 종목 시세(2026년 3~12월, 하루 평균 671개 · 채점한 날 123일), 미국은 대형주 505개(2013~2018년).
+  // 신호가 나온 날 종가 기준 5거래일 뒤 수익률을 같은 날 전체 종목 평균과 비교했어요. 숫자: [점수, 제목, 시장 대비 평균 %, 시장을 이긴 비율 %]
+  var SENT_KR = { hot3: [-12, "심리 과열", -1.9, 43], hot2: [-8, "심리 과열", -1.3, 45], hot1: [-3, "심리 뜨거움", -0.7, 46], cold: [6, "심리 바닥권", 0.9, 51],
+    turn3: [-20, "거래 과열", -2.9, 35], turn2: [-12, "거래 과열", -1.4, 39], turn1: [-5, "거래 늘어남", -0.4, 44], surge: [-6, "급등 캔들", -2.6, 39], brk: [-5, "돌파 추격 주의", -1.7, 43], dist: [4, "매물 소화", 0.8, 55] };
+  var SENT_US = { deep: [6, "많이 빠진 뒤", 1.5, 56] };
+  function meanOf(xs) { return xs.length ? xs.reduce(function (a, b) { return a + b; }, 0) / xs.length : null; }
+  function unit(x, a, b) { return clipN((x - a) / (b - a), 0, 1); }
+  function histOf(day) {   // 네이버 일봉 → 날짜순 배열 묶음
+    var rows = (Array.isArray(day) ? day : (day && day.priceInfos) || []).filter(function (r) { return r && r.closePrice != null && r.localDate; }).slice(-260), H = { d: [], o: [], h: [], l: [], c: [], v: [], f: [] };
+    rows.forEach(function (r) { H.d.push(+r.localDate); H.c.push(+r.closePrice); H.o.push(r.openPrice != null && +r.openPrice > 0 ? +r.openPrice : null); H.h.push(+r.highPrice || +r.closePrice); H.l.push(+r.lowPrice || +r.closePrice);
+      H.v.push(Math.floor(+r.accumulatedTradingVolume || 0)); H.f.push(r.foreignRetentionRate != null ? +r.foreignRetentionRate : null); });
+    return H.d.length ? H : null;
+  }
+  function withNow(H, e) {   // 오늘 시세를 붙이거나(새 날) 바꿔 끼워요(같은 날)
+    var o = {}; ["d", "o", "h", "l", "c", "v", "f"].forEach(function (k) { o[k] = H[k].slice(); });
+    if (e.price == null || !e.time) return o;
+    var tz = mktOfEntry(e) === "us" ? 14 * 3600000 : 0, day = +zParts(e.time * 1000 - tz, KST).ds.replace(/-/g, ""), n = o.d.length - 1;
+    if (o.d[n] === day) { o.c[n] = e.price; if (e.vol) o.v[n] = e.vol; if (e.high) o.h[n] = Math.max(e.high, e.price); if (e.low) o.l[n] = Math.min(e.low, e.price); }
+    else if (day > o.d[n] && !e._halt) { o.d.push(day); o.c.push(e.price); o.v.push(e.vol || 0); o.o.push(e.open || null); o.h.push(e.high || e.price); o.l.push(e.low || e.price); }
+    return o;
+  }
+  function chartRead(H, e) {   // H: withNow 결과
+    var vs = H.v, cl = H.c, n = cl.length, p = cl[n - 1], out = {};
+    if (vs.length < 26) return out;
+    var m5 = meanOf(vs.slice(-5));
+    if (e.st === "OPEN" || e.status === "OPEN") m5 = Math.max(m5, meanOf(vs.slice(-6, -1)));
+    var base = meanOf(vs.slice(-25, -5)), v20 = meanOf(vs.slice(-21, -1)), ma20 = smaOf(cl, 20), rsi = rsiOf(cl, 14);
+    if (v20) out.vr = vs[vs.length - 1] / v20;
+    if (base) out.v5 = m5 / base;
+    if (n >= 60 && ma20 && rsi != null && base) {
+      var near = cl.slice(-120), lo = Math.min.apply(null, near), hi = Math.max.apply(null, near);
+      out.dis = p / ma20 - 1; out.p5 = p / cl[n - 6] - 1; out.p20 = p / cl[n - 21] - 1;
+      out.t = Math.round(100 * (0.25 * unit(rsi, 25, 75) + 0.30 * unit(out.dis, -0.15, 0.15) + 0.20 * unit(out.p5, -0.12, 0.12) + 0.15 * unit(out.v5, 0.5, 2) + 0.10 * (hi > lo ? (p - lo) / (hi - lo) : 0.5)) + 1e-9);
+    }
+    if (e.mc && p && e.mc / p > 1000) out.turn = m5 / (e.mc / p) * 100;
+    if (n >= 22) {
+      out.brk = p > Math.max.apply(null, cl.slice(-21, -1));
+      var up = 0, dn = 0, i;
+      for (i = n - 20; i < n; i++) { if (cl[i] > cl[i - 1]) up += vs[i]; else if (cl[i] < cl[i - 1]) dn += vs[i]; }
+      out.ob = up + dn ? (up - dn) / (up + dn) : 0;
+    }
+    var fr = H.f.filter(function (x) { return x != null; });
+    if (fr.length >= 6 && mktOfEntry(e) === "kr" && fr.some(Boolean)) { out.fr = fr[fr.length - 1]; out.fr5 = Math.round((out.fr - fr[fr.length - 6]) * 100) / 100; if (fr.length >= 21) out.fr20 = Math.round((out.fr - fr[fr.length - 21]) * 100) / 100; }
+    return out;
+  }
+  function isFund(e) { return e.type === "etf" || e._et === "etf" || e._et === "etn"; }
+  function sentFactors(c, e) {
+    var out = [], mk = mktOfEntry(e);
+    function add(tab, k, text) { var x = tab[k]; out.push({ id: k, p: x[0], t: x[1], why: text + " 과거 시험에서는 5일 뒤 시장보다 평균 " + sgn(x[2], 1) + "%, 시장을 이긴 경우 " + x[3] + "%였어요." }); }
+    if (!c || isFund(e)) return out;
+    if (mk === "kr") {
+      if (c.t != null && c.t >= 70) add(SENT_KR, c.t >= 90 ? "hot3" : c.t >= 80 ? "hot2" : "hot1", "투자 심리 온도가 " + c.t + "도예요. 최근 상승과 거래량이 한꺼번에 몰렸어요.");
+      else if (c.t != null && c.t <= 10) add(SENT_KR, "cold", "투자 심리 온도가 " + c.t + "도로 바닥권이에요. 많이 빠지고 관심도 식었어요.");
+      if (c.turn != null && c.turn >= 3) add(SENT_KR, c.turn >= 10 ? "turn3" : c.turn >= 5 ? "turn2" : "turn1", "최근 닷새 동안 하루 평균 전체 주식의 " + c.turn.toFixed(1) + "%가 거래됐어요. 짧게 사고파는 사람이 많다는 뜻이에요.");
+      if (e.pct != null && e.pct >= 10 && (c.vr || 0) >= 3) add(SENT_KR, "surge", "오늘 " + sgn(e.pct, 1) + "%, 거래량은 평소의 " + c.vr.toFixed(1) + "배예요.");
+      else if (c.brk && (c.vr || 0) >= 1.5) add(SENT_KR, "brk", "거래량이 평소의 " + c.vr.toFixed(1) + "배로 늘며 20일 최고가를 넘었어요. 이때 따라 사면 불리한 경우가 많았어요.");
+      if (c.ob != null && c.ob <= -0.35) add(SENT_KR, "dist", "최근 20일 거래가 내린 날에 몰려 있어요. 팔 사람이 많이 판 모양이에요.");
+    } else if (mk === "us" && c.dis != null && (c.dis <= -0.15 || c.p20 <= -0.25)) add(SENT_US, "deep", "20일 평균보다 " + sgn(c.dis * 100, 0) + "%, 한 달 전보다 " + sgn(c.p20 * 100, 0) + "%예요.");
+    return out;
+  }
+  function tooHot(e, c) {   // 따라 사기엔 이미 많이 몰린 상태인가
+    var rsi = (e.ind || {}).rsi; c = c || {};
+    if (e.pct != null && e.pct >= 12) return "오늘 이미 " + sgn(e.pct, 1) + "% 올라 따라 사면(추격 매수) 되돌림에 물리기 쉬워요.";
+    if (mktOfEntry(e) === "kr" && !isFund(e)) {
+      if ((c.turn || 0) >= 5) return "거래가 지나치게 몰려 있어요.";
+      if ((c.t || 0) >= 80) return "투자 심리가 과열이에요.";
+    }
+    if (rsi != null && rsi >= 75) return "RSI가 " + Math.round(rsi) + "까지 올라 단기 과열 구간이에요.";
+    return "";
+  }
+  function outlookOf(e, c, stories) {   // 1~5일 전망: 시험을 통과한 심리·거래량 신호 + 최근 이틀 뉴스·공시
+    var F = [];
     function add(pts, t, why) { pts = Math.round(pts); if (pts) F.push({ p: pts, t: t, why: why }); }
-    var a = ind.ma5, b = ind.ma20, c = ind.ma60;
-    if (a && b && c) {
-      if (a > b && b > c) add(15, "정배열", "5일·20일·60일 평균선이 위에서부터 차례로 놓여 있어 상승 추세가 이어지는 중이에요.");
-      else if (a < b && b < c) add(-15, "역배열", "5일·20일·60일 평균선이 아래에서부터 차례로 놓여 있어 하락 추세가 이어지는 중이에요.");
-    }
-    if (b && p) add(p >= b ? 10 : -10, p >= b ? "20일선 위" : "20일선 아래", "현재가 " + P(p) + "가 20일 평균 " + P(b) + "보다 " + Math.abs((p - b) / b * 100).toFixed(1) + "% " + (p >= b ? "높아" : "낮아") + "요.");
-    if (cl.length >= 36) {
-      var m = macdOf(cl), k = cl.length - 1, h0 = m.line[k] - m.sig[k], h1 = m.line[k - 1] - m.sig[k - 1];
-      add(h0 > 0 ? 10 : -10, h0 > 0 ? "MACD 상승 흐름" : "MACD 하락 흐름", "MACD가 신호선보다 " + (h0 > 0 ? "위" : "아래") + "에 있어 " + (h0 > 0 ? "오르는" : "내리는") + " 쪽 힘이 우세해요.");
-      if (Math.abs(h0 - h1) > Math.abs(h0) * 0.02) add(h0 > h1 ? 5 : -5, h0 > h1 ? "모멘텀 강해짐" : "모멘텀 약해짐",
-        "MACD와 신호선의 차이가 어제보다 " + (h0 > h1 ? "커졌어요(위쪽으로)" : "줄었어요(아래쪽으로)") + ". " + (h0 > h1 ? "오르는 속도가 붙고" : "오르는 힘이 빠지고") + " 있다는 뜻이에요.");
-    }
-    var r = ind.rsi;
-    if (r != null) {
-      var R = "RSI " + Math.round(r) + ": ";
-      if (r >= 75) add(-15, "RSI 과열", R + "단기간 많이 올라 하루 이틀 쉬어 가는(되돌림) 경우가 많은 구간이에요.");
-      else if (r >= 70) add(-8, "RSI 과열 근접", R + "과열권(70 이상)이라 상승 속도가 둔해지기 쉬워요.");
-      else if (r <= 25) add(15, "RSI 침체", R + "많이 팔려 기술적 반등이 나오기 쉬운 구간이에요.");
-      else if (r <= 30) add(8, "RSI 침체 근접", R + "침체권(30 이하)이라 하락 속도가 둔해지기 쉬워요.");
-    }
-    if (e.pct != null && Math.abs(e.pct) >= 3) add(e.pct > 0 ? 6 : -6, e.pct > 0 ? "오늘 큰 상승" : "오늘 큰 하락", "오늘 " + sgn(e.pct, 1) + "% 움직였어요. 큰 움직임은 하루 이틀 더 이어지는 경우가 많아요.");
-    if (e.vol && e.vol20 && e.pct && e.vol / e.vol20 >= 1.8) add(e.pct > 0 ? 8 : -8, e.pct > 0 ? "거래량 실린 상승" : "거래량 실린 하락",
-      "평소의 " + (e.vol / e.vol20).toFixed(1) + "배 거래량과 함께 " + (e.pct > 0 ? "올라" : "내려") + " 그 방향에 힘이 실렸어요.");
+    sentFactors(c, e).forEach(function (f) { add(f.p, f.t, f.why); });
     var good = stories.filter(function (s) { return s.level === "good"; }).length, bad = stories.filter(function (s) { return s.level === "danger"; }).length;
     if (good !== bad) add(clipN((good - bad) * 6, -18, 18), "뉴스 분위기", "최근 이틀 소식 " + stories.length + "건 중 호재 " + good + "건 · 주의 " + bad + "건이에요.");
-    var kr = avgPct(["ks", "kq"]), us = avgPct(["sp", "nq"]), cn = avgPct(["ss", "hs"]), inv = inverse ? -1 : 1, tail = inverse ? " 지수와 거꾸로 움직이는 상품이라 반대로 봤어요." : "", mk = mktOfEntry(e);
-    if (mk === "cn") {
-      if (cn != null) add(inv * clipN(cn * 3, -8, 8), "중국 시장 분위기", "상해종합·항셍 평균 " + sgn(cn, 2) + "%예요." + tail);
-      if (us != null) add(inv * clipN(us * 1.5, -4, 4), "미국 증시", "S&P 500·나스닥 평균 " + sgn(us, 2) + "%예요." + tail);
-    } else if (mk === "kr") {
-      if (kr != null) add(inv * clipN(kr * 3, -8, 8), "국내 시장 분위기", "코스피·코스닥 평균 " + sgn(kr, 2) + "%예요." + tail);
-      if (us != null) add(inv * clipN(us * 2, -6, 6), "미국 증시", "S&P 500·나스닥 평균 " + sgn(us, 2) + "%예요. 다음 날 국내 장에 영향을 주곤 해요." + tail);
-    } else if (us != null) add(inv * clipN(us * 3, -8, 8), "미국 시장 분위기", "S&P 500·나스닥 평균 " + sgn(us, 2) + "%예요." + tail);
     var total = clipN(F.reduce(function (x, f) { return x + f.p; }, 0), -100, 100);
     var same = total ? F.filter(function (f) { return (f.p > 0) === (total > 0); }).length : 0;
     F.sort(function (x, y) { return Math.abs(y.p) - Math.abs(x.p); });
-    return { score: total, label: total >= 30 ? "상승 우세" : total >= 10 ? "약한 상승" : total <= -30 ? "하락 우세" : total <= -10 ? "약한 하락" : "중립",
-      dir: total >= 10 ? "up" : total <= -10 ? "down" : "flat", agree: [same, F.length], factors: F };
+    return { score: total, label: total >= 20 ? "상승 우세" : total >= 8 ? "약한 상승" : total <= -20 ? "하락 우세" : total <= -8 ? "약한 하락" : "중립",
+      dir: total >= 8 ? "up" : total <= -8 ? "down" : "flat", agree: [same, F.length], factors: F };
   }
+
+  // --- 재무제표 (봇의 fin_read 와 같은 기준). 숫자 22개: 봇이 DART·SEC 에서 모아 둔 것
+  var FIN = null, FIN_JOB = null;
+  function finMoney(v, us) {
+    if (v == null) return "-";
+    var a = Math.abs(v), g = v < 0 ? "-" : "";
+    if (us) return a >= 100 ? g + fmt(a / 100, 1) + "억 달러" : g + fmt(a, 0) + "백만 달러";
+    return a >= 10000 ? g + fmt(a / 10000, 1) + "조 원" : g + fmt(a, 0) + "억 원";
+  }
+  function roM(m) { return m + (/달러$/.test(m) ? "로" : "으로"); }
+  function finRead(r, mcap, us) {
+    if (!r || r.length < 22) return null;
+    var op = r[2], ni = r[3], op1 = r[5], op2 = r[8], liab = r[11], eq = r[12], cap = r[13], fco = r[14], q = r[15], crev = r[16], cop = r[17], cni = r[18], cni1 = r[21];
+    var cum = !!q && (cop != null || crev != null), A = cum ? [crev, cop, r[19], r[20]] : [r[1], op, r[4], op1];
+    var when = cum ? Math.floor(q / 10) + "년 " + (q % 10 > 1 ? (q % 10) + "분기까지" : "1분기") : r[0] + "년", s = 0, items = [], danger = [];
+    function add(pts, t, short, why) { s += pts; items.push([pts > 0 ? "pos" : "neg", t, short, why]); }
+    function pc(x) { return sgn(x * 100, 0) + "%"; }
+    var g = A[0] != null && A[2] != null && A[2] > 0 ? A[0] / A[2] - 1 : null;
+    if (g != null && Math.abs(g) >= 0.10) add(g > 0 ? 1 : -1, g > 0 ? "매출 증가" : "매출 감소", "매출 " + pc(g), when + " 매출이 " + roM(finMoney(A[0], us)) + " 1년 전보다 " + pc(g) + "예요.");
+    var o = A[1], o1 = A[3];
+    if (o != null && o1 != null) {
+      if (o > 0 && o1 <= 0) add(1, "흑자 전환", "영업 흑자 전환", when + " 영업이익이 " + roM(finMoney(o, us)) + ", 1년 전 적자에서 벗어났어요.");
+      else if (o <= 0 && o1 > 0) add(-2, "적자 전환", "영업 적자 전환", when + " 영업손실이 " + roM(finMoney(-o, us)) + ", 1년 전 흑자(" + finMoney(o1, us) + ")에서 돌아섰어요.");
+      else if (o <= 0) add(-2, "영업 적자", "영업 적자", when + " 영업손실이 " + roM(finMoney(-o, us)) + ", 1년 전에도 적자였어요.");
+      else if (o / o1 - 1 >= 0.10) add(1, "이익 증가", "영업이익 " + pc(o / o1 - 1), when + " 영업이익이 " + roM(finMoney(o, us)) + " 1년 전보다 " + pc(o / o1 - 1) + "예요.");
+      else if (o / o1 - 1 <= -0.20) add(-1, "이익 감소", "영업이익 " + pc(o / o1 - 1), when + " 영업이익이 " + roM(finMoney(o, us)) + " 1년 전보다 " + pc(o / o1 - 1) + "예요.");
+    }
+    var opm = o != null && A[0] ? o / A[0] : null;
+    if (opm != null && opm >= 0.10) add(1, "이익률 높음", "영업이익률 " + (opm * 100).toFixed(0) + "%", "매출 100 중 " + (opm * 100).toFixed(0) + "이 영업이익으로 남아요.");
+    var ttm = ni != null && cum && cni != null && cni1 != null ? ni + cni - cni1 : ni, roe = ttm != null && eq > 0 ? ttm / eq : null;
+    if (roe != null && roe >= 0.10) add(1, "자본 효율 좋음", "ROE " + (roe * 100).toFixed(0) + "%", "자기자본으로 1년에 " + (roe * 100).toFixed(0) + "%를 벌고 있어요(ROE).");
+    else if (ttm != null && ttm < 0) add(-1, "순손실", "순손실", "최근 1년 순손실이 " + (finMoney(-ttm, us) + "예요.").replace("원예요", "원이에요"));
+    var streak = op != null && op1 != null && op2 != null && Math.max(op, op1, op2) < 0 && !(cum && cop != null && cop > 0);
+    if (streak) add(-2, "3년 넘게 적자", "3년 연속 적자", r[0] - 2 + "년부터 " + r[0] + "년까지 해마다 영업 적자였어요.");
+    var dr = liab != null && eq > 0 ? liab / eq : null;
+    if (dr != null && !fco) {
+      var DR = "부채비율 " + (dr * 100).toFixed(0) + "%", DW = "부채가 자기자본의 " + (dr * 100).toFixed(0) + "%예요(부채비율).";
+      if (dr <= 1) add(1, "빚 부담 낮음", DR, DW);
+      else if (dr >= 2) add(dr >= 4 ? -2 : -1, dr >= 4 ? "빚 부담 매우 큼" : "빚 부담 큼", DR, DW);
+    }
+    if (eq != null && eq <= 0) {
+      if (us && (op || 0) > 0) add(-1, "자본 마이너스", "자본 마이너스", "자기자본이 0보다 작아요. 돈을 버는 회사라 자사주를 많이 사들인 영향일 수 있어요.");
+      else { danger.push("자본잠식"); add(-4, "완전 자본잠식", "완전 자본잠식", "쌓인 손실이 자본을 모두 갉아먹었어요(자본 " + finMoney(eq, us) + ")."); }
+    } else if (!us && eq != null && cap && eq < cap) {
+      var k = (cap - eq) / cap;
+      if (k >= 0.5) danger.push("자본잠식");
+      add(k >= 0.5 ? -4 : -2, "자본잠식", "자본잠식 " + (k * 100).toFixed(0) + "%", "자본금의 " + (k * 100).toFixed(0) + "%가 손실로 사라졌어요.");
+    }
+    if (streak && dr != null && dr >= 2 && !fco) danger.push("적자가 이어지는데 빚도 많음");
+    var gr = danger.length ? ["위험", -20] : s >= 3 ? ["좋음", 6] : s <= -2 ? ["주의", -6] : ["보통", 0];
+    return { g: gr[0], p: gr[1], s: s, why: danger, items: items, when: when, per: mcap && ttm > 0 ? mcap / ttm : null, pbr: mcap && eq > 0 ? mcap / eq : null,
+      roe: roe == null ? null : roe * 100, dr: dr == null || fco ? null : dr * 100, opm: opm == null ? null : opm * 100, gr: g == null ? null : g * 100, now: [A[0], A[1], cum ? cni : ni], old: [A[2], A[3], cum ? cni1 : r[6]], ttm: ttm, eq: eq };
+  }
+  function finUrl() { var u = marketUrl(); return /\/market\/market\.json$/.test(u) ? u.replace(/\/market\/market\.json$/, "/fin/fin.json") : ""; }
+  function loadFin() {   // 재무 요약은 처음 필요할 때 한 번만 받아요 (며칠에 한 번 바뀌어요)
+    if (window.__PREVIEW_FIN__ !== undefined) { FIN = window.__PREVIEW_FIN__; return Promise.resolve(FIN); }
+    if (FIN || !finUrl()) return Promise.resolve(FIN);
+    if (!FIN_JOB) FIN_JOB = getJSON(finUrl()).then(function (j) { FIN = j && (j.kr || j.us) ? j : null; return FIN; }, function () { setTimeout(function () { FIN_JOB = null; }, 60000); return null; });
+    return FIN_JOB;
+  }
+  function finRow(e) {
+    if (e.fin) return e.fin;
+    var mk = mktOfEntry(e), c = String(e.code || ""), t;
+    if (!FIN || isFund(e)) return null;
+    if (mk === "kr") { t = FIN.kr || {}; return t[c] || t[c.slice(0, -1) + "0"] || null; }
+    if (mk === "us") { t = FIN.us || {}; return t[c] || t[c.split(".")[0]] || t[c.replace(".", "-")] || null; }
+    return null;
+  }
+  function finOf(e) { var us = e.currency === "USD", r = us || e.currency === "KRW" ? finRow(e) : null; return r ? finRead(r, e.mc ? e.mc / (us ? 1e6 : 1e8) : null, us) : null; }
+  function finLine(f, k) { return "재무 " + f.g + ": " + f.when + " " + f.items.filter(function (x) { return x[0] === k; }).map(function (x) { return x[2]; }).join(" · "); }
 
   // --- 뉴스·공시 읽기 (낱말 표는 봇과 같아요)
   var W_GOOD = ["급등", "상승", "신고가", "최고가", "호실적", "어닝 서프라이즈", "깜짝 실적", "목표가 상향", "목표주가 상향", "수주", "계약 체결", "승인", "자사주 매입", "배당 인상", "증액", "상한가", "껑충", "훨훨", "치솟", "강세", "급반등", "목표가↑", "흑자 전환", "흑자전환", "서프라이즈"];
@@ -2302,26 +2469,37 @@
     var plain = 0, ns = 0;
     stories.forEach(function (s) { if (s.level === "info") plain += s.pts; else ns += s.pts; });
     ns += Math.min(1, plain);
-    var ol = e.outlook || {}, osc = ol.score || 0, ind = e.ind || {}, rsi = ind.rsi, pros = [], cons = [];
+    var ol = e.outlook || {}, osc = ol.score || 0, rsi = (e.ind || {}).rsi, pros = [], cons = [];
     stories = stories.slice().sort(function (a, b) { return Math.abs(b.pts) - Math.abs(a.pts); });
     function line(s, a, b) { return (s.dart ? a : b) + ": " + cut(s.title, 46) + (s.n > 1 ? " (" + s.n + "곳 보도)" : ""); }
     stories.filter(function (s) { return s.level === "good"; }).slice(0, 2).forEach(function (s) { pros.push(line(s, "호재 공시", "호재 뉴스")); });
     stories.filter(function (s) { return s.level === "danger"; }).slice(0, 2).forEach(function (s) { cons.push(line(s, "주의 공시", "악재 뉴스")); });
-    (ol.factors || []).forEach(function (f) { if (f.t !== "뉴스 분위기") (f.p > 0 ? pros : cons).push(f.t + ": " + f.why); });
-    var run = e.pct != null && e.pct >= 12, hot = run || (rsi != null && rsi >= 75), under = !!(ind.ma20 && e.price && e.price < ind.ma20);
-    if (run) cons.unshift("오늘 이미 " + sgn(e.pct, 1) + "% 올라 따라 사면(추격 매수) 되돌림에 물리기 쉬워요.");
+    var c = e._ch || e.ch || {}, hot = tooHot(e, c), kr = mktOfEntry(e) === "kr" && !isFund(e), fin = finOf(e);
+    if (/^(오늘|RSI)/.test(hot)) cons.push(hot);
+    (ol.factors || []).forEach(function (f) { if (f.t !== "뉴스 분위기" && f.t !== "호재 공시" && f.t !== "주의 공시") (f.p > 0 ? pros : cons).push(f.t + ": " + f.why); });
+    if (fin && fin.g === "좋음") pros.push(finLine(fin, "pos"));
+    else if (fin && fin.g === "위험") cons.unshift(finLine(fin, "neg"));
+    else if (fin && fin.g === "주의") cons.push(finLine(fin, "neg"));
+    var calm = kr && !hot && c.t != null && c.t < 70 && (c.turn || 0) < 3;
+    if (calm && ns > 0) pros.push("아직 안 몰림: 투자 심리 온도 " + c.t + "도" + (c.turn != null ? ", 하루 평균 거래는 전체 주식의 " + c.turn.toFixed(1) + "%" : "") + "예요. 과거 시험에서 사람이 몰린 종목은 5일 뒤 시장보다 평균 1.6% 뒤처졌는데, 여기는 해당하지 않아요.");
     if (info.lever) cons.unshift("레버리지·인버스: 하루 움직임을 크게 키우거나 거꾸로 따라가는 상품이라, 오래 들고 있으면 지수가 제자리여도 손실이 날 수 있어요.");
-    var v, lead, score = Math.round(60 * Math.tanh(ns / 12) + 0.4 * clipN(osc, -100, 100));
+    var v, lead, score = Math.round(60 * Math.tanh(ns / 12) + 0.6 * clipN(osc, -60, 60) + (fin ? fin.p : 0));
     if (info.halt) { v = "risk"; lead = "지금 거래가 멈춰 있어요(거래정지). 풀릴 때까지는 사고팔 수 없어요."; cons.unshift("거래정지 상태예요. 왜 멈췄는지 공시를 먼저 확인해야 해요."); }
-    else if (info.days < 20) { v = "watch"; lead = "상장한 지 얼마 안 됐거나 거래 기록이 적어 가격 흐름을 판단하기 일러요."; }
-    else if (ns <= -2.5 || (osc <= -30 && ns < 0)) { v = "risk"; lead = "피하는 게 나은 이유가 더 많아요."; }
-    else if (ns >= 2.5 && osc >= 10 && !hot && !under) { v = "buy"; lead = "뉴스와 가격 흐름이 같은 방향(상승)을 가리켜요."; }
-    else if (ns >= 2.5) { v = "watch"; lead = hot ? "좋은 뉴스는 있지만 이미 많이 올라 추격은 조심할 때예요." : osc < 10 || under ? "좋은 뉴스는 있지만 가격 흐름이 아직 따라오지 않았어요." : "지켜볼 만해요."; }
-    else if (osc <= -30) { v = "risk"; lead = "나쁜 뉴스는 없지만 가격이 뚜렷하게 내려가는 중이에요. 지금 들어가면 더 빠질 수 있어요."; }
-    else if (hot) { v = "watch"; lead = "이미 많이 올라 있어요. 지금 따라 사기보다 쉬어 가는지 보는 게 좋아요."; }
-    else if (osc >= 30) { v = "watch"; lead = "가격 흐름은 좋지만 받쳐 주는 새 소식이 없어요. 서두르지 말고 지켜보세요."; }
-    else if (osc <= -10) { v = "watch"; lead = "가격 흐름이 약해요. 내림세가 멈추는지 보고 들어가도 늦지 않아요."; }
-    else { v = "watch"; lead = "좋은 쪽도 나쁜 쪽도 뚜렷하지 않아요. 지금 서둘러 들어갈 이유는 없어요."; }
+    else if (info.days < 20) { v = "watch"; lead = "상장한 지 얼마 안 됐거나 거래 기록이 적어 판단하기 일러요."; }
+    else if (ns <= -2.5 || (osc <= -20 && ns < 0)) { v = "risk"; lead = "피하는 게 나은 이유가 더 많아요."; }
+    else if (ns >= 2.5) {
+      v = "watch";
+      if (hot) lead = "좋은 뉴스는 있지만 이미 사람이 많이 몰렸어요. 지금 따라 사면 되돌림에 물리기 쉬워요.";
+      else if (fin && fin.g === "위험") lead = "좋은 뉴스는 있지만 회사 재무가 위험해 보여요(" + fin.why[0] + "). 재무부터 확인하세요.";
+      else if (rsi == null || (kr && c.t == null)) lead = "좋은 뉴스는 있지만 가격·거래량 기록이 모자라, 이미 몰린 상태인지 확인하지 못했어요.";
+      else if (e.pct != null && e.pct <= -3) lead = "좋은 뉴스에도 오늘 크게 내리고 있어요. 내림세가 멈추는지 먼저 보세요.";
+      else if (osc <= -8) lead = "좋은 뉴스는 있지만 심리·거래량 신호가 좋지 않아요.";
+      else { v = "buy"; lead = calm ? "좋은 소식이 있고, 아직 사람이 지나치게 몰리지 않았어요." : "좋은 소식이 있고, 단기간에 급하게 오른 상태는 아니에요."; }
+    }
+    else if (osc <= -20) { v = "risk"; lead = "나쁜 뉴스는 없지만 사람이 지나치게 몰려 있어요. 과거 이런 종목은 며칠 뒤 시장보다 뒤처지는 경우가 많았어요."; }
+    else if (fin && fin.g === "위험") { v = "risk"; lead = "회사 재무가 위험해 보여요(" + fin.why[0] + "). 재무부터 확인하세요."; }
+    else if (hot) { v = "watch"; lead = "이미 많이 올랐거나 사람이 몰려 있어요. 지금 따라 사기보다 쉬어 가는지 보는 게 좋아요."; }
+    else { v = "watch"; lead = "뚜렷한 새 소식이 없어요. 지금 서둘러 들어갈 이유는 없어요."; }
     return { verdict: v, score: score, lead: lead, pros: pros.slice(0, 8), cons: cons.slice(0, 8), strong: false, stories: stories.filter(function (s) { return s.level !== "info"; }).slice(0, 5), top: stories[0] || null };
   }
 
@@ -2349,7 +2527,7 @@
     var N = nowObj(), e = botEntry(h.code), c = e ? e.code : h.code, out = null;
     if (!N || !botFresh()) return null;
     (N.sell || []).forEach(function (x) { if (x.code === c) out = { sell: x }; });
-    if (!out) (N.buy || []).concat(N.watch || [], N.risk || []).forEach(function (x) { if (x.code === c) out = { pick: x }; });
+    if (!out && newBot()) (N.buy || []).concat(N.watch || [], N.risk || []).forEach(function (x) { if (x.code === c) out = { pick: x }; });
     return out;
   }
   function dayUrl(h) {
@@ -2362,7 +2540,7 @@
       ((o && o.datas) || []).forEach(function (d) {
         var dir = d.compareToPreviousPrice, q = { price: nnum(rawOf(d, "closePrice")), chg: sgnd(rawOf(d, "compareToPreviousClosePrice"), dir), pct: sgnd(rawOf(d, "fluctuationsRatio"), dir),
           high: nnum(rawOf(d, "highPrice")), low: nnum(rawOf(d, "lowPrice")), vol: nnum(rawOf(d, "accumulatedTradingVolume")), st: d.marketStatus, at: String(d.localTradedAt || ""),
-          cur: d.currencyType && d.currencyType.code, halt: !!(d.tradeStopType && d.tradeStopType.name && d.tradeStopType.name !== "TRADING") };
+          open: nnum(rawOf(d, "openPrice")), mc: nnum(d.marketValueFullRaw), cur: d.currencyType && d.currencyType.code, halt: !!(d.tradeStopType && d.tradeStopType.name && d.tradeStopType.name !== "TRADING") };
         ["itemCode", "reutersCode"].forEach(function (k) { if (d[k]) out[d[k]] = q; });
       });
     });
@@ -2379,7 +2557,7 @@
       type: h.mkt === "us" ? "us" : h.mkt === "cn" ? "cn" : h.et === "stock" ? "stock" : "etf",
       currency: q.cur || (h.mkt === "kr" ? "KRW" : h.mkt === "us" ? "USD" : isHkCode(h.code) ? "HKD" : "CNY"),
       price: q.price, chg: q.chg, pct: q.pct, prev: q.chg != null ? q.price - q.chg : null, high: q.high, low: q.low, vol: q.vol, st: q.st || "", status: q.st || "",
-      time: Math.floor((Date.parse(q.at) || Date.now() - 60000) / 1000) };
+      time: Math.floor((Date.parse(q.at) || Date.now() - 60000) / 1000), open: q.open, mc: q.mc || null, _et: h.et, _halt: !!q.halt };
     var ses = lastSes(h.mkt, h.code); if (ses) e.ses = ses;
     if (rows.length) {
       var days = rows.map(function (r) { return +r.localDate; }), cl = rows.map(function (r) { return +r.closePrice; }), qd = +q.at.slice(0, 10).replace(/-/g, "");
@@ -2389,7 +2567,7 @@
       e.vol20 = vs.length ? Math.round(vs.reduce(function (a, b) { return a + b; }, 0) / vs.length) : null;
       var yr = rows.slice(-252), hs = yr.map(function (r) { return r.highPrice; }).concat(q.high, q.price).filter(function (x) { return x != null && x > 0; }), ls = yr.map(function (r) { return r.lowPrice; }).concat(q.low, q.price).filter(function (x) { return x != null && x > 0; });
       e.hi52 = Math.max.apply(null, hs); e.lo52 = Math.min.apply(null, ls);
-      e.ind = indicatorsOf(cl); e._cl = cl;
+      e.ind = indicatorsOf(cl); e._cl = cl; e._H = histOf(day); e._ch = e._H ? chartRead(withNow(e._H, e), e) : {};
       var c0 = Math.max(0, days.length - 63), sel = [], i;
       for (i = 0; i < days.length; i++) if (i >= c0 || i % 3 === 0) sel.push(i);
       var ep = function (d) { return Date.UTC(Math.floor(d / 10000), Math.floor(d / 100) % 100 - 1, d % 100) / 86400000; };
@@ -2422,14 +2600,14 @@
     hits.forEach(function (h) {
       var bc = botCard(h), be = botFresh() ? botEntry(h.code) : null;
       if (bc) { FIND.cards[h.code] = Object.assign({ name: h.name, _bot: bc, at: Date.now() }, bc.pick || {}); return; }
-      if (be && be.outlook) { FIND.cards[h.code] = analyzeKnown(h, be); return; }
+      if (be && be.outlook && newBot()) { FIND.cards[h.code] = analyzeKnown(h, be); return; }
       need.push(h);
     });
     if (!need.length) { renderFind(); return Promise.resolve(); }
     var kr = need.filter(function (h) { return h.mkt === "kr"; }), wd = need.filter(function (h) { return h.mkt !== "kr"; }), qs = [];
     if (kr.length) qs.push(NV_POLL + "/domestic/stock/" + kr.map(function (h) { return encodeURIComponent(h.code); }).join(",") + "?_=" + Date.now());
     if (wd.length) qs.push(NV_POLL + "/worldstock/stock/" + wd.map(function (h) { return encodeURIComponent(h.code); }).join(",") + "?_=" + Date.now());
-    var quotes = relay(qs).then(quoteMap, function () { return {}; });
+    var quotes = Promise.all([relay(qs).then(quoteMap, function () { return {}; }), loadFin()]).then(function (r) { return r[0]; });
     // 한 묶음(네 종목)씩 따로 받아서, 먼저 온 것부터 보여줘요
     var jobs = [];
     for (var i = 0; i < need.length; i += 4) jobs.push(need.slice(i, i + 4));
@@ -2445,7 +2623,7 @@
           var a = at[k], q = r[0][h.code], e = buildEntry(h, q, r[1][a]);
           if (!e) { FIND.cards[h.code] = { name: h.name, fail: true, at: Date.now() }; return; }
           var news = newsList(r[1][a + 1], h), sc = readNews(news, h), d = h.mkt === "kr" && h.et === "stock" ? readDart(r[1][a + 2], h) : { all: [], scored: [] }, st = d.scored.concat(sc);
-          e.outlook = outlookOf(e, e._cl || [], st, h.et !== "stock" && /인버스|곱버스|Inverse|\bBear\b|\bShort\b/i.test(h.full || h.name));
+          e.outlook = outlookOf(e, e._ch || {}, st);
           putSrch(e);
           FIND.cards[h.code] = makeCard(h, e, st, { halt: q && q.halt, days: (e._cl || []).length, news: news, dart: d.all,
             held: watch().some(function (w) { return w.stock_code === h.code && w.held !== false; }) });
@@ -2526,7 +2704,7 @@
       return '<button type="button" class="f-chip" data-fpull="' + esc(x.code) + '">' + esc(x.name) + "</button>"; }).join("") +
       (!F.all && rest.length > 14 ? '<button type="button" class="f-chip dash" data-fall>+' + (rest.length - 14) + "개 이름 더 보기</button>" : "") +
       '</div><button type="button" class="btn f-next" data-fnext>' + Math.min(findPage(), rest.length) + "개 더 분석하기</button>";
-    h += '<p class="f-foot">진입 검토·지켜보기·위험은 최근 이틀 뉴스 제목·공시와 가격 지표로 매긴 규칙 기반 참고 신호예요. 사고팔지는 직접 판단하세요.</p>';
+    h += '<p class="f-foot">진입 검토·지켜보기·위험은 최근 이틀 뉴스·공시, 투자 심리·거래량, 재무제표로 매긴 규칙 기반 참고 신호예요. 사고팔지는 직접 판단하세요.</p>';
     box.innerHTML = h;
   }
   // --- 검색한 종목의 당일 그래프: 상세 화면을 열 때만 받아요
@@ -2779,14 +2957,15 @@
     var sell = N.sell || [], buy = N.buy || [], wl = N.watch || [], stories = N.stories || [];
     renderNowBadge();
     var h = briefPanel(N) + (nxt.length ? '<div class="nowbar"><div class="nextb">장 시작 1시간 뒤 점검 알림 · ' + nxt.join(" · ") + "</div></div>" : "");
+    if (!newBot()) h += '<div class="notice">새 분석(투자 심리·거래량·재무제표)은 검색과 상세 화면에 먼저 들어갔어요. 휴대폰 Termux에서 <code>radar update</code>를 하면 아래 카드와 디스코드 알림에도 적용돼요.</div>';
     if (sell.length) h += '<section class="nsec"><h2>빠질지 볼 종목 <span class="cnt">보유 ' + sell.length + "</span></h2>" +
       '<p class="sub">많이 올랐거나, 고점에서 막 꺾였거나, 매수가 아래로 내려간 보유 종목이에요. 팔 이유와 들고 갈 이유를 나란히 보여드려요. 카드를 누르면 그래프와 자세한 이유가 나와요.</p><div class="picks">' + sell.map(sellCard).join("") + "</div></section>";
     h += '<section class="nsec"><h2>들어갈지 볼 종목 <span class="cnt">' + buy.length + "</span></h2>" +
-      '<p class="sub">시장 전체 공시(1분마다)와 경제 뉴스(2분마다)를 읽고, 아직 안 산 종목 가운데 좋은 소식과 가격 흐름이 같이 좋은 곳만 골랐어요. ⚡는 장중에 바로 알림이 간 강한 신호예요.</p>' +
+      '<p class="sub">시장 전체 공시(1분마다)와 경제 뉴스(2분마다)를 읽고, 아직 안 산 종목 가운데 좋은 소식이 있으면서 <b>아직 사람이 지나치게 몰리지 않은 곳</b>만 골랐어요. 재무가 위험한 회사는 빼요. ⚡는 장중에 바로 알림이 간 강한 신호예요.</p>' +
       (buy.length ? '<div class="picks">' + buy.map(pickCard).join("") + "</div>" : '<div class="calm">지금은 조건을 넘은 종목이 없어요. 서둘러 들어가지 않아도 되는 때예요.</div>') + "</section>";
     h += chinaSection(N);
     if (wl.length) h += '<section class="nsec"><h2>지켜볼 종목 <span class="cnt">' + wl.length + "</span></h2>" +
-      '<p class="sub">좋은 뉴스는 있지만 이미 많이 올랐거나 가격이 아직 따라오지 않았어요.</p><div class="wlist">' + wl.map(watchRow).join("") + "</div></section>";
+      '<p class="sub">좋은 뉴스는 있지만 이미 사람이 몰렸거나, 재무가 위험하거나, 아직 확인이 덜 된 곳이에요.</p><div class="wlist">' + wl.map(watchRow).join("") + "</div></section>";
     if (stories.length) h += '<section class="nsec"><h2>많이 보도된 소식</h2><p class="sub">같은 내용의 기사는 한 건으로 묶었어요. 숫자는 보도한 매체 수예요.</p>' +
       '<ul class="stories">' + stories.map(storyRow).join("") + "</ul></section>";
     var sc = N.scan || {}, ru = N.rules || {};
@@ -2824,6 +3003,145 @@
       return "<li>" + (link ? '<a href="' + esc(link) + '" target="_blank" rel="noopener">' + inner + "</a>" : '<div class="nr">' + inner + "</div>") + "</li>";
     }).join("") + "</ul>";
   }
+  // ---------- 상세 화면: 투자 심리 · 차트 모양과 거래량 · 재무제표
+  // 차트 모양: [5일 뒤 시장 대비 평균 %, 시장을 이긴 비율 %] (국내 · 미국 시험 결과)
+  var SHAPE = {
+    up: ["정배열", [-0.6, 47], [0, 50]], down: ["역배열", [0.6, 53], [0.1, 51]], gc: ["골든크로스", [-0.3, 50], [0, 50]], dc: ["데드크로스", [0.2, 50], [0, 50]],
+    bv: ["20일 고점 돌파 + 거래량", [-1.7, 43], [-0.1, 49]], bw: ["20일 고점 돌파, 거래량은 부족", [-0.5, 50], [-0.1, 49]], lv: ["20일 저점 이탈 + 거래량", [0.8, 55], [0, 50]], lw: ["20일 저점 이탈, 거래량은 적음", [0.6, 52], [0, 50]],
+    db: ["쌍바닥 뒤 반등", [-0.2, 49], [0, 47]], dt: ["쌍봉 뒤 하락", [0.7, 54], [0, 47]], hh: ["고점·저점이 함께 높아짐", [-0.8, 46], [0, 49]], ll: ["고점·저점이 함께 낮아짐", [0.4, 52], [0, 50]],
+    uw: ["윗꼬리 긴 캔들 + 거래량", [-1.5, 41], [0.2, 54]], dw: ["아랫꼬리 긴 캔들 + 거래량", [-0.5, 45], [-0.2, 47]], bu: ["장대양봉 + 거래량", [-1.8, 43], [0.2, 53]], be: ["장대음봉 + 거래량", [-0.1, 45], [0.2, 48]],
+    pb: ["상승 추세 속 눌림목", [-0.4, 47], [0, 51]], sb: ["20일선에서 반등", [-0.3, 47], [0, 50]], rj: ["20일선에서 밀림", [0.2, 53], [0.1, 50]],
+    ac: ["오른 날에 거래 몰림(매집형)", [-0.7, 45], [0, 50]], ds: ["내린 날에 거래 몰림(매물 소화)", [0.8, 55], [0, 50]], v2: ["닷새 거래량이 평소의 2배", [-1.1, 44], [-0.1, 48]], dry: ["거래량이 말라붙음", [-0.1, 47], [0.1, 52]] };
+  function shapesOf(H, c) {   // H: withNow 결과. 지금 보이는 모양 [이름표, 설명]
+    var cl = H.c, n = cl.length - 1, out = [], i;
+    if (n < 45) return out;
+    function sma(k, at) { var s = 0, j; if (at - k + 1 < 0) return null; for (j = at - k + 1; j <= at; j++) s += cl[j]; return s / k; }
+    function mx(a, from, to) { return Math.max.apply(null, a.slice(n - from, n - to + 1)); }   // from~to 거래일 전
+    function mn(a, from, to) { return Math.min.apply(null, a.slice(n - from, n - to + 1)); }
+    var p = cl[n], r = p / cl[n - 1] - 1, m5 = sma(5, n), m20 = sma(20, n), m60 = sma(60, n), vr = c.vr || 0, hh = H.h[n], ll = H.l[n], op = H.o[n], rg = hh - ll, wide = ll ? hh / ll - 1 : 0;
+    if (m60 && m5 > m20 && m20 > m60) out.push(["up", "5일 > 20일 > 60일 평균선 순서예요. 오르던 흐름이 이어져 왔다는 뜻이에요."]);
+    if (m60 && m5 < m20 && m20 < m60) out.push(["down", "5일 < 20일 < 60일 평균선 순서예요. 내리던 흐름이 이어져 왔다는 뜻이에요."]);
+    for (i = 0; i < 3; i++) {
+      var a = sma(5, n - i), b = sma(20, n - i), a1 = sma(5, n - i - 1), b1 = sma(20, n - i - 1), dn = i ? i + "거래일 전 " : "오늘 ";
+      if (a > b && a1 <= b1) { out.push(["gc", dn + "5일선이 20일선을 위로 뚫었어요."]); break; }
+      if (a < b && a1 >= b1) { out.push(["dc", dn + "5일선이 20일선 아래로 내려왔어요."]); break; }
+    }
+    var h20 = mx(cl, 20, 1), l20 = mn(cl, 20, 1);
+    if (p > h20) { if (vr >= 1.5) out.push(["bv", "거래량이 평소의 " + vr.toFixed(1) + "배로 늘며 넘었어요."]); else if (vr < 1) out.push(["bw", "거래량이 평소의 " + vr.toFixed(1) + "배뿐이라 힘이 약해요."]); }
+    if (p < l20) { if (vr >= 1.5) out.push(["lv", "거래량이 평소의 " + vr.toFixed(1) + "배로 늘며 내려갔어요. 겁먹고 파는 물량이 나온 모양이에요."]); else if (vr < 1) out.push(["lw", "거래량은 평소의 " + vr.toFixed(1) + "배예요."]); }
+    if (rg > 0 && op) {
+      if ((hh - Math.max(p, op)) / rg >= 0.5 && vr >= 2 && wide >= 0.05) out.push(["uw", "높이 올랐다가 밀려 내려왔어요. 위에서 판 사람이 많았다는 뜻이에요."]);
+      if ((Math.min(p, op) - ll) / rg >= 0.5 && vr >= 1.5 && wide >= 0.04) out.push(["dw", "크게 내렸다가 다시 올라왔어요. 아래에서 산 사람이 많았다는 뜻이에요."]);
+      if (r >= 0.07 && (p - op) / rg >= 0.6 && vr >= 2) out.push(["bu", "오늘 " + sgn(r * 100, 1) + "%, 거래량은 평소의 " + vr.toFixed(1) + "배예요."]);
+      if (r <= -0.07 && (p - op) / rg <= -0.6 && vr >= 2) out.push(["be", "오늘 " + sgn(r * 100, 1) + "%, 거래량은 평소의 " + vr.toFixed(1) + "배예요."]);
+    }
+    var la = mn(H.l, 9, 0), lb = mn(H.l, 19, 10), lc = mn(H.l, 29, 20), ha = mx(H.h, 9, 0), hb = mx(H.h, 19, 10), hc = mx(H.h, 29, 20);
+    if (la > lb && lb > lc && ha > hb && hb > hc) out.push(["hh", "열흘씩 끊어 보면 저점과 고점이 계속 올라가요."]);
+    if (la < lb && lb < lc && ha < hb && hb < hc) out.push(["ll", "열흘씩 끊어 보면 저점과 고점이 계속 내려가요."]);
+    var b2 = mn(H.l, 36, 12), bb = mn(H.l, 7, 0), nk = mx(cl, 23, 4), t2 = mx(H.h, 36, 12), tt = mx(H.h, 7, 0), nl = mn(cl, 23, 4);
+    if (Math.abs(bb / b2 - 1) <= 0.03 && nk / b2 >= 1.1 && p > nk) out.push(["db", "비슷한 바닥을 두 번 찍고 그 사이 고점을 넘었어요."]);
+    if (Math.abs(tt / t2 - 1) <= 0.03 && nl / t2 <= 0.9 && p < nl) out.push(["dt", "비슷한 꼭대기를 두 번 찍고 그 사이 저점 아래로 내려왔어요."]);
+    if (m60 && m20 > m60 && p >= m20 && c.p5 <= -0.02 && c.v5 <= 0.8) out.push(["pb", "추세는 위쪽인데 닷새 동안 거래량이 줄며 쉬어 가는 중이에요."]);
+    else if (m60 && m20 > m60 && ll <= m20 * 1.01 && p > m20 && r > 0.01) out.push(["sb", "20일 평균선까지 내려왔다가 다시 올랐어요."]);
+    if (m60 && m20 < m60 && hh >= m20 * 0.99 && p < m20 && r < -0.01) out.push(["rj", "20일 평균선까지 올랐다가 다시 밀렸어요."]);
+    if (c.ob >= 0.35) out.push(["ac", "최근 20일 거래의 " + Math.round((1 + c.ob) * 50) + "%가 오른 날에 나왔어요."]);
+    if (c.ob <= -0.35) out.push(["ds", "최근 20일 거래의 " + Math.round((1 - c.ob) * 50) + "%가 내린 날에 나왔어요."]);
+    if (c.v5 >= 2) out.push(["v2", "최근 닷새 거래량이 그 전 한 달 평균의 " + c.v5.toFixed(1) + "배예요."]);
+    if (c.v5 <= 0.5) out.push(["dry", "최근 닷새 거래량이 그 전 한 달 평균의 " + c.v5.toFixed(1) + "배로 줄었어요."]);
+    return out;
+  }
+  var SCORED = { bv: 1, ds: 1 };
+  function levelsOf(H) {   // 가까운 지지·저항
+    var n = H.c.length - 1, p = H.c[n], L = [], up = null, dn = null;
+    function add(v, t) { if (v > 0) L.push([v, t]); }
+    if (n >= 20) { add(smaOf(H.c, 20), "20일 평균선"); add(Math.max.apply(null, H.h.slice(-21, -1)), "20일 최고가"); add(Math.min.apply(null, H.l.slice(-21, -1)), "20일 최저가"); }
+    if (n >= 60) { add(smaOf(H.c, 60), "60일 평균선"); add(Math.max.apply(null, H.h.slice(-61, -1)), "60일 최고가"); add(Math.min.apply(null, H.l.slice(-61, -1)), "60일 최저가"); }
+    if (n >= 200) { add(Math.max.apply(null, H.h.slice(0, -1)), "1년 최고가"); add(Math.min.apply(null, H.l.slice(0, -1)), "1년 최저가"); }
+    L.forEach(function (x) { var g = x[0] / p - 1; if (g >= 0.005 && (!up || x[0] < up[0])) up = x; if (g <= -0.005 && (!dn || x[0] > dn[0])) dn = x; });
+    return { up: up, dn: dn };
+  }
+  function tempWord(t) { return t >= 90 ? "매우 뜨거움" : t >= 80 ? "과열" : t >= 70 ? "뜨거움" : t >= 45 ? "따뜻함" : t > 25 ? "미지근함" : t > 10 ? "차가움" : "얼어붙음"; }
+  function tempCls(t) { return t >= 80 ? "hot" : t >= 70 ? "warm" : t <= 10 ? "cold" : "mid"; }
+  var DAYS = {};   // 상세 화면에서 받은 일봉 {코드: {at, H, mc}}
+  function entH(e) {   // 이 종목의 일봉 (검색했거나 상세 화면을 열어 받은 것)
+    if (e._H) return e._H;
+    var x = DAYS[e.code]; return x && x.H ? x.H : null;
+  }
+  function chOf(e) {   // 심리·거래량 값: 일봉이 있으면 지금 시세로 다시, 없으면 봇이 계산한 값
+    var H = entH(e);
+    if (!H) return e.ch || null;
+    var x = e.mc ? e : Object.assign({}, e, { mc: (DAYS[e.code] || {}).mc });
+    return chartRead(withNow(H, x), x);
+  }
+  function loadDays(e) {   // 상세 화면을 열 때 일봉(거래량 포함)과 재무를 받아요
+    var mk = mktOfEntry(e), code = e.rc || e.code, x = DAYS[e.code];
+    if (!mk || !e.code) return;
+    if (!FIN && !e.fin && !isFund(e) && mk !== "cn") loadFin().then(function (f) { if (f && !$("sheet").hidden && ui.sel === e.symbol) renderWhy(); });
+    if (e._H || (x && Date.now() - x.at < 600000)) return;
+    DAYS[e.code] = x = { at: Date.now(), H: x && x.H, mc: x && x.mc, busy: true };
+    relay([dayUrl({ mkt: mk, code: code }), NV_POLL + (mk === "kr" ? "/domestic" : "/worldstock") + "/stock/" + encodeURIComponent(code)]).then(function (r) {
+      var q = quoteMap([r[1]]), k = q[code] || q[e.code]; x.busy = false; x.H = histOf(r[0]) || x.H; if (k && k.mc) x.mc = k.mc;
+      if (!x.H) x.at = Date.now() - 540000;
+    }, function () { x.busy = false; x.at = Date.now() - 540000; }).then(function () { if (!$("sheet").hidden && ui.sel === e.symbol) { renderChart(); renderWhy(); } });
+  }
+  function evid(k, mk) {   // 과거 시험 한 줄
+    var s = SHAPE[k], v = mk === "kr" ? s[1] : mk === "us" ? s[2] : null;
+    if (!v) return "";
+    return '<span class="ev">과거 5일 뒤 시장보다 <b class="num ' + (v[0] >= 0.5 ? "up" : v[0] <= -0.5 ? "down" : "") + '">' + sgn(v[0], 1) + "%</b> · 이긴 경우 " + v[1] + "%</span>";
+  }
+  function sentPanel(e, c) {
+    var mk = mktOfEntry(e), h = "", kr = mk === "kr" && !isFund(e), li = [];
+    if (!c || c.t == null && c.turn == null) return "";
+    h += '<section class="panel"><h3>투자 심리 <span class="sub">사람들이 이 종목에 얼마나 몰려 있나</span></h3>';
+    if (c.t != null) h += '<div class="temp ' + tempCls(c.t) + '"><div class="tnum"><b class="num">' + c.t + "°</b><span>" + tempWord(c.t) + '</span></div><div class="tbar"><i style="left:' + c.t + '%"></i></div><div class="tlab"><span>관심 식음</span><span>사람이 몰림</span></div></div>';
+    if (c.t != null && kr) li.push(c.t >= 80 ? "<b>과열이에요.</b> 과거 80도를 넘긴 종목은 5일 뒤 시장보다 평균 1.5% 뒤처졌고, 이긴 경우는 44%였어요." : c.t >= 70 ? "<b>뜨거운 편이에요.</b> 과거 70~80도인 종목은 5일 뒤 시장보다 평균 0.7% 뒤처졌어요." :
+      c.t <= 10 ? "<b>얼어붙어 있어요.</b> 과거 10도 아래에서는 5일 뒤 시장보다 평균 0.9% 나았지만, 이긴 경우는 51%로 반반이에요." : "온도만으로는 유리하지도 불리하지도 않은 구간이에요. 과거에도 시장과 비슷했어요.");
+    if (c.turn != null) li.push("최근 닷새 동안 하루 평균 <b>전체 주식의 " + (c.turn >= 0.1 ? c.turn.toFixed(1) : c.turn.toFixed(2)) + "%</b>가 거래됐어요." + (kr ? c.turn >= 5 ? " 짧게 사고파는 사람이 아주 많아요. 과거 5%를 넘긴 종목은 5일 뒤 시장보다 평균 2.2% 뒤처졌고, 이긴 경우는 37%뿐이었어요." : c.turn >= 3 ? " 평소보다 많은 편이에요. 5%를 넘으면 특히 조심해야 해요." : " 과열로 보는 기준(5%)보다 낮아요." : ""));
+    if (c.fr != null) li.push("외국인 보유율 <b>" + c.fr.toFixed(1) + "%</b> · 닷새 새 " + sgn(c.fr5, 2) + "%p" + (c.fr20 != null ? " · 한 달 새 " + sgn(c.fr20, 2) + "%p" : "") + (Math.abs(c.fr5) >= 0.3 ? c.fr5 > 0 ? " (외국인이 사 모으는 중)" : " (외국인이 파는 중)" : "") + ' <span class="ev">아직 시험하지 못해 점수에는 넣지 않아요. 내 종목에서 맞는지 기록을 모으는 중이에요</span>');
+    h += '<ul class="plain">' + li.map(function (x) { return "<li>" + x + "</li>"; }).join("") + "</ul>";
+    if (!kr) h += '<p class="pfoot">' + (isFund(e) ? "ETF는 시험하지 못해서 온도와 거래량을 점수에 넣지 않아요." : mk === "us" ? "미국 대형주 시험에서는 온도와 이후 수익률 사이에 뚜렷한 관계가 없어서, 점수에는 넣지 않고 참고로만 보여드려요." : "중국·홍콩 주식은 시험하지 못해서 점수에 넣지 않아요.") + "</p>";
+    return h + '<p class="pfoot">온도는 RSI, 20일 평균과의 거리, 닷새 등락, 거래량 증가, 120일 안의 위치를 합친 값이에요. 게시판 글은 조작되기 쉬워 쓰지 않아요.</p></section>';
+  }
+  function shapePanel(e, c) {
+    var H = entH(e), mk = mktOfEntry(e), x = DAYS[e.code], h = '<section class="panel"><h3>차트 모양과 거래량</h3>';
+    if (!H) return x && x.busy ? h + '<p class="sub">일봉과 거래량을 읽고 있어요…</p></section>' : "";
+    var N = withNow(H, e), sh = shapesOf(N, c || {}), L = levelsOf(N), fund = isFund(e);
+    function lv(k, t) { return k ? '<div><dt>' + t + '</dt><dd><b class="num">' + fmtP(e, k[0]) + '</b> <span class="num">' + sgn((k[0] / N.c[N.c.length - 1] - 1) * 100, 1) + "%</span><small>" + k[1] + "</small></dd></div>" : '<div><dt>' + t + "</dt><dd><b>없음</b><small>1년 안에서는 막는 가격이 없어요</small></dd></div>"; }
+    h += '<dl class="lvls">' + lv(L.up, "위에서 막힐 만한 가격") + lv(L.dn, "아래에서 받쳐 줄 만한 가격") + "</dl>";
+    if (!sh.length) h += '<p class="sub">지금은 눈에 띄는 모양이 없어요.</p>';
+    else h += '<ul class="shapes">' + sh.map(function (s) {
+      var on = mk === "kr" && !fund && SCORED[s[0]];
+      return "<li><div><b>" + SHAPE[s[0]][0] + "</b>" + (on ? '<span class="tag news">점수에 반영</span>' : "") + "</div><p>" + esc(s[1]) + "</p>" + (fund ? "" : evid(s[0], mk)) + "</li>"; }).join("") + "</ul>";
+    return h + '<p class="pfoot">' + (mk === "cn" || fund ? (fund ? "ETF" : "중국·홍콩 주식") + "는 과거 시험을 하지 못해 모양만 알려드려요." : mk === "us" ? "미국 대형주 505개(2013~2018년) 시험에서는 어떤 모양도 이후 수익률을 뚜렷하게 맞히지 못했어요. 참고로만 보세요." :
+      "올해 6~12월 국내 주식으로 시험한 결과예요. 정배열·골든크로스 같은 유명한 신호는 시장보다 나은 결과를 내지 못해서 점수에 넣지 않았어요.") + "</p></section>";
+  }
+  function finPanel(e) {
+    var mk = mktOfEntry(e), us = e.currency === "USD", h = '<section class="panel"><h3>재무제표';
+    if (isFund(e) || !mk) return "";
+    if (mk === "cn") return h + '</h3><p class="sub">중국·홍콩 회사의 재무제표는 아직 읽지 못해요.</p></section>';
+    if (!e.mc && (DAYS[e.code] || {}).mc) e = Object.assign({}, e, { mc: DAYS[e.code].mc });
+    var f = finOf(e);
+    if (!f) return h + '</h3><p class="sub">' + (FIN && (us ? !(FIN.meta || {}).us_at : ((FIN.meta || {}).kr_n || 0) < 1500) ? "휴대폰 봇이 재무제표를 모으는 중이에요(" + (us ? "미국 SEC" : "국내 DART, 지금까지 " + fmt((FIN.meta || {}).kr_n || 0, 0) + "곳") + "). 다 모으는 데 한 시간쯤 걸려요." : FIN ? us ? "미국 증권거래위원회(SEC)에 달러로 낸 재무 자료를 찾지 못했어요. 외국 회사이거나 막 상장한 회사일 수 있어요." : "DART에서 이 회사의 재무 자료를 찾지 못했어요." :
+      "휴대폰에서 <code>radar update</code>를 하면 봇이 DART와 SEC에서 재무제표를 모아 여기에 보여줘요. 다 모으는 데 한 시간쯤 걸려요.") + "</p></section>";
+    var cls = { "좋음": "good", "위험": "warn", "주의": "warn", "보통": "" }[f.g], ks = [];
+    function k(t, v, s) { if (v) ks.push("<div><dt>" + t + '</dt><dd class="num">' + v + "</dd>" + (s ? "<small>" + s + "</small>" : "") + "</div>"); }
+    function vs(i) { var a = f.now[i], b = f.old[i]; return a != null && b != null ? "1년 전 " + finMoney(b, us) : ""; }
+    k("매출", f.now[0] != null && finMoney(f.now[0], us), vs(0)); k("영업이익", f.now[1] != null && finMoney(f.now[1], us), vs(1)); k("순이익", f.now[2] != null && finMoney(f.now[2], us), vs(2));
+    k("부채비율", f.dr != null && fmt(f.dr, 0) + "%", "100% 아래면 안정적"); k("ROE", f.roe != null && fmt(f.roe, 1) + "%", "자본으로 번 비율");
+    k("PER", f.per ? fmt(f.per, 1) + "배" : f.ttm != null && f.ttm <= 0 ? "적자" : "", "시가총액 ÷ 1년 순이익"); k("PBR", f.pbr && fmt(f.pbr, 2) + "배", "시가총액 ÷ 자본");
+    h += ' <span class="tag ' + cls + '">' + f.g + '</span> <span class="sub">' + f.when + " · " + (us ? "SEC" : "DART") + "</span></h3>";
+    if (f.why.length) h += '<p class="lead">' + esc(f.why.join(", ")) + " 때문에 위험으로 봤어요. 좋은 뉴스가 있어도 진입 검토로 올리지 않아요.</p>";
+    h += '<dl class="fins">' + ks.join("") + "</dl>";
+    if (f.items.length) h += '<ul class="plain">' + f.items.map(function (x) { return '<li class="' + x[0] + '"><b>' + x[1] + "</b> " + esc(x[3]) + "</li>"; }).join("") + "</ul>";
+    return h + '<p class="pfoot">재무제표는 며칠 안의 주가를 맞히는 신호가 아니에요. 위험한 회사를 거르고(진입 검토 제외) 점수를 조금 더하거나 빼는 데 써요.' + (us ? "" : " 금융회사는 빚이 많은 게 정상이라 부채비율을 보지 않아요.") + "</p></section>";
+  }
+  function mindRow(p) {   // 카드 한 줄: 심리 · 거래 · 재무
+    var e = bySym(p.code), c = e && !e.missing ? e._ch || chOf(e) : null, f = e && !e.missing ? finOf(e) : null, h = [];
+    if (c && c.t != null) h.push('<span class="mi ' + tempCls(c.t) + '" title="투자 심리 온도: 높을수록 사람이 몰려 있어요">심리 <b class="num">' + c.t + "°</b> " + tempWord(c.t) + "</span>");
+    if (c && c.turn != null) h.push('<span class="mi ' + (mktOfEntry(e) === "kr" && !isFund(e) && c.turn >= 5 ? "hot" : "mid") + '" title="최근 닷새 하루 평균 거래된 주식의 비율">하루 거래 <b class="num">' + c.turn.toFixed(1) + "%</b></span>");
+    if (f) h.push('<span class="mi ' + ({ "좋음": "good", "위험": "hot", "주의": "warm" }[f.g] || "mid") + '" title="' + esc(f.when) + ' 재무제표">재무 <b>' + f.g + "</b></span>");
+    return h.length ? '<div class="mind">' + h.join("") + "</div>" : "";
+  }
   function renderWhy() {
     var e = bySym(ui.sel), box = $("whyPanel");
     if (!e || !e.code) { box.innerHTML = ""; return; }
@@ -2844,6 +3162,8 @@
         '<div class="wbox con"><h4>' + (p.verdict === "risk" ? "피할 이유" : "조심할 점") + "</h4>" + (whyHTML(p.cons, 8) || '<p class="sub">없음</p>') + "</div></div></section>";
       if (p.stories && p.stories.length) h += '<section class="panel"><h3>' + (p._find ? "판단에 쓴 소식" : "이 종목을 찾게 된 소식") + "</h3>" + newsRows(p.stories) + "</section>";
     }
+    var c = chOf(e);
+    h += sentPanel(e, c) + shapePanel(e, c) + finPanel(e);
     var news = ((MARKET && MARKET.news) || {})[e.code] || [];
     var dart = ((DATA && DATA.dart) || []).filter(function (x) { return x.stock_code === e.code; }).slice(0, 4)
       .map(function (x) { return { title: x.title || x.report_nm, url: x.url, source: "DART 공시" + (x.filer ? " · " + x.filer : ""), level: x.level, date: x.first_seen || x.date, _type: "dart" }; });
@@ -2851,7 +3171,7 @@
     if (w.pick && w.pick._news) news = w.pick._news.slice(0, 8);
     if (dart.length) h += '<section class="panel"><h3>최근 공시</h3>' + newsRows(dart) + "</section>";
     if (news.length) h += '<section class="panel"><h3>최근 뉴스 <span class="sub">같은 내용은 한 건으로 묶었어요</span></h3>' + newsRows(news.slice(0, 8)) + "</section>";
-    box.innerHTML = h + '<p class="nowfoot">모두 뉴스 제목·공시와 가격 지표로 만든 규칙 기반 참고 정보예요. 사고팔지는 직접 판단하세요.</p></div>';
+    box.innerHTML = h + '<p class="nowfoot">뉴스·공시, 가격·거래량, 재무제표를 정해진 규칙으로 읽은 참고 정보예요. 과거에 그랬다고 앞으로도 그런 건 아니에요. 사고팔지는 직접 판단하세요.</p></div>';
   }
   var lastFocus = null;
   function openDetail(sym) {
@@ -2860,7 +3180,7 @@
     ui.sel = sym; remember();
     var want = ui.range;
     if (ui.range === "1d" && !goodIntra(e).length && e.dv) ui.range = "3m";
-    loadIntra(e, want);
+    loadIntra(e, want); loadDays(e);
     if (FIND.cards[sym]) remind(e.name);
     lastFocus = document.activeElement;
     $("sheet").hidden = false;

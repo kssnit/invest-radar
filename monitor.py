@@ -19,6 +19,7 @@ GitHub 저장소에 올려 GitHub Pages 대시보드가 갱신되게 합니다.
 import argparse
 import base64
 import email.utils
+import gzip
 import hashlib
 import html as htmllib
 import io
@@ -41,7 +42,7 @@ try:
 except ImportError:  # 윈도우
     fcntl = None
 
-VERSION = "2.15.0-phone"
+VERSION = "2.16.0-phone"
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -53,6 +54,7 @@ LOG_PATH = os.path.join(ROOT, "logs", "bot.log")
 ENV_PATH = os.path.join(ROOT, ".env")
 MARKET_CACHE_PATH = os.path.join(ROOT, "state", "market_cache.json")
 KR_NAMES_PATH = os.path.join(ROOT, "state", "kr_names.json")  # 국내 상장사 이름표 (일주일에 한 번 DART 에서)
+FIN_PATH = os.path.join(ROOT, "state", "fin.json")            # 재무제표 요약 (국내 DART · 미국 SEC)
 KAKAO_TOKEN_PATH = os.path.join(ROOT, "state", "kakao_token.json")  # 휴대폰에만 저장 (GitHub 에 안 올려요)
 KAKAO_AUTH = "https://kauth.kakao.com/oauth"
 KAKAO_MEMO = "https://kapi.kakao.com/v2/api/talk/memo/default/send"
@@ -63,6 +65,7 @@ KAKAO_PENDING_MAX = 40
 DART_LIST_URL = "https://opendart.fss.or.kr/api/list.json"
 DART_CORP_URL = "https://opendart.fss.or.kr/api/corpCode.xml"
 DART_VIEW_URL = "https://dart.fss.or.kr/dsaf001/main.do?rcpNo="
+DART_FIN_URL = "https://opendart.fss.or.kr/api/fnlttMultiAcnt.json"   # 여러 회사의 주요 계정을 한 번에
 G2B_BASE = "https://apis.data.go.kr/1230000/as/ScsbidInfoService"
 GITHUB_API = "https://api.github.com"
 USER_AGENT = "invest-radar-bot/" + VERSION
@@ -912,6 +915,7 @@ NAVER_CHART = "https://api.stock.naver.com/chart"
 NAVER_SISE = "https://api.finance.naver.com/siseJson.naver"
 BROWSER_UA = ("Mozilla/5.0 (Linux; Android 13; SM-G981N) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36")
+FIN_BRANCH, FIN_FILE = "fin", "fin.json"      # 재무 요약은 며칠에 한 번만 바뀌어서 따로 올려요
 MARKET_BRANCH = "market"
 MARKET_FILE = "market.json"
 MARKET_KINDS = ("kr_index", "world_index", "marketindex")
@@ -942,7 +946,7 @@ DEFAULT_CHINA = {"enabled": True, "every_minutes": 4, "night_minutes": 20, "per_
 DEFAULT_SIGNALS = {"enabled": True, "kr": True, "us": True, "cn": True, "kr_after_open_minutes": 60, "us_after_open_minutes": 60,
                    "take_profit_pct": 30, "trail_pct": 8, "stop_loss_pct": -10, "ma20_gap_pct": 15, "peak_days": 60,
                    "sell_min": 3, "include_etf": False, "brief_picks": 3, "news_min": 2.5, "chase_pct": 12, "chase_rsi": 75,
-                   "instant": True, "instant_after_open_minutes": 10, "instant_buy_score": 45, "instant_risk_score": -40,
+                   "instant": True, "instant_after_open_minutes": 10, "instant_buy_score": 38, "instant_risk_score": -35,
                    "instant_daily_max": 6, "brief_every_minutes": 2, "brief_full_minutes": 30, "brief_open_only": True}
 
 
@@ -984,12 +988,12 @@ def _epoch(iso):
     return int((dt if dt.tzinfo else dt.replace(tzinfo=KST)).timestamp())
 
 
-def _quote(price, chg, pct, high=None, low=None, vol=None, when=None, status=""):
+def _quote(price, chg, pct, high=None, low=None, vol=None, when=None, status="", opn=None, mcap=None):
     prev = round(price - chg, 4) if price is not None and chg is not None else None
     if pct is None and prev:
         pct = round(chg / prev * 100, 2)
     return {"price": price, "chg": chg, "pct": pct, "prev": prev, "high": high, "low": low,
-            "vol": int(vol) if vol else None, "time": when, "status": status or ""}
+            "vol": int(vol) if vol else None, "time": when, "status": status or "", "open": opn, "mcap": mcap}
 
 
 def parse_poll_row(d):
@@ -999,7 +1003,8 @@ def parse_poll_row(d):
     dirn = d.get("compareToPreviousPrice")
     return _quote(_n(g("closePrice")), _signed(g("compareToPreviousClosePrice"), dirn),
                   _signed(g("fluctuationsRatio"), dirn), _n(g("highPrice")), _n(g("lowPrice")),
-                  _n(g("accumulatedTradingVolume")), _epoch(d.get("localTradedAt") or ""), d.get("marketStatus"))
+                  _n(g("accumulatedTradingVolume")), _epoch(d.get("localTradedAt") or ""), d.get("marketStatus"),
+                  _n(g("openPrice")), _n(d.get("marketValueFullRaw")))
 
 
 def _poll_rows(obj):
@@ -1067,6 +1072,8 @@ def em_quotes(codes, ts):
         st = "OPEN" if cn_trading(code, ts) and ts - when < 20 * 60 else "CLOSE"
         q = _quote(price, _n(d.get("f4")), _n(d.get("f3")), _n(d.get("f15")), _n(d.get("f16")), _n(d.get("f5")), when, st)
         q["src"] = "em"
+        if q["vol"] and code.endswith((".SS", ".SZ")):
+            q["vol"] *= 100           # 본토 주식 거래량은 100주(手) 단위로 와요
         out[code] = q
     return out
 
@@ -1149,7 +1156,7 @@ def _digits(v):
 
 
 def parse_rows(obj):
-    """여러 모양의 일봉 응답 → {yyyymmdd: (종가, 고가, 저가, 거래량)}"""
+    """여러 모양의 일봉 응답 → {yyyymmdd: (종가, 고가, 저가, 거래량, 시가, 외국인 보유율)}"""
     if isinstance(obj, dict):
         rows = obj.get("priceInfos") or obj.get("result") or obj.get("datas") or []
     else:
@@ -1162,27 +1169,35 @@ def parse_rows(obj):
         c = _n(r.get("closePrice")) or _n(r.get("currentPrice"))
         if len(day) == 8 and c:
             out[int(day)] = (c, _n(r.get("highPrice")) or c, _n(r.get("lowPrice")) or c,
-                             int(_n(r.get("accumulatedTradingVolume")) or 0))
+                             int(_n(r.get("accumulatedTradingVolume")) or 0), _n(r.get("openPrice")),
+                             _n(r.get("foreignRetentionRate")))
     return out
 
 
 def parse_sise_json(text):
-    """siseJson.naver 응답(JS 배열 글자) → {yyyymmdd: (종가, 고가, 저가, 거래량)}"""
+    """siseJson.naver 응답(JS 배열 글자) → {yyyymmdd: (종가, 고가, 저가, 거래량, 시가, 외국인 보유율)}"""
     import re
     out = {}
-    for m in re.finditer(r'\["(\d{8})",\s*([\d.\-]+),\s*([\d.\-]+),\s*([\d.\-]+),\s*([\d.\-]+),\s*([\d.\-]+)', text):
+    for m in re.finditer(r'\["(\d{8})",\s*([\d.\-]+),\s*([\d.\-]+),\s*([\d.\-]+),\s*([\d.\-]+),\s*([\d.\-]+)(?:,\s*([\d.\-]+))?', text):
         c = float(m.group(5))
         if not c:
             continue
-        out[int(m.group(1))] = (c, float(m.group(3)) or c, float(m.group(4)) or c, int(float(m.group(6))))
+        out[int(m.group(1))] = (c, float(m.group(3)) or c, float(m.group(4)) or c, int(float(m.group(6))),
+                                float(m.group(2)) or None, float(m.group(7)) if m.group(7) else None)
     return out
+
+
+SHAPE_DAYS = 45
 
 
 def daily_summary(rows):
     days = sorted(rows)[-260:]
     full = days[:-1]
     vols = [rows[x][3] for x in full[-20:] if rows[x][3]]
-    return {"d": days, "c": [rows[x][0] for x in days],
+    near = days[-SHAPE_DAYS:]   # 차트 모양·거래량을 보는 최근 구간 (시가·고가·저가·거래량)
+    return {"o": [rows[x][4] for x in near], "h": [rows[x][1] for x in near], "l": [rows[x][2] for x in near],
+            "v": [rows[x][3] for x in near], "f": [rows[x][5] for x in days[-25:]],
+            "d": days, "c": [rows[x][0] for x in days],
             "hi52": max((rows[x][1] for x in days[-252:]), default=None),
             "lo52": min((rows[x][2] for x in days[-252:]), default=None),
             "vol20": int(sum(vols) / len(vols)) if vols else None}
@@ -1575,54 +1590,131 @@ def _money(v, cur):
     return f"{v:,.0f}" if cur == "KRW" or abs(v) >= 1000 else f"{v:,.2f}"
 
 
+# ---------------------------------------------------------------- 투자 심리·거래량·차트 (과거 시험을 통과한 신호만 점수에)
+# 시험: 국내는 한국거래소 전 종목 시세(2026-03~12, 하루 거래대금 20억 원 이상 하루 평균 671개 · 채점한 날 123일),
+#       미국은 S&P 500 급 505개(2013~2018). 신호가 나온 날 종가 기준 5거래일 뒤 수익률을 같은 날 전체 종목 평균과 비교했어요.
+# - 국내: 정배열·20일선 위·MACD 상승·거래량 실린 상승·신고가 돌파는 오히려 시장보다 뒤처졌고, '사람이 몰린 정도'가 가장 잘 맞았어요.
+# - 미국: 많이 빠진 종목의 반등만 조금 보였고 나머지는 효과가 없어서 점수에 넣지 않아요. 중국·홍콩과 ETF 는 시험하지 못했어요.
+# 대시보드(docs/index.html 의 chartRead·sentFactors)도 같은 기준이에요. 바꾸면 둘 다 바꿔요.
+# 이름표: (점수, 제목, 5일 뒤 시장 대비 평균 %, 시장을 이긴 비율 %)
+SENT_KR = {"hot3": (-12, "심리 과열", -1.9, 43), "hot2": (-8, "심리 과열", -1.3, 45), "hot1": (-3, "심리 뜨거움", -0.7, 46),
+           "cold": (6, "심리 바닥권", 0.9, 51), "turn3": (-20, "거래 과열", -2.9, 35), "turn2": (-12, "거래 과열", -1.4, 39),
+           "turn1": (-5, "거래 늘어남", -0.4, 44), "surge": (-6, "급등 캔들", -2.6, 39), "brk": (-5, "돌파 추격 주의", -1.7, 43),
+           "dist": (4, "매물 소화", 0.8, 55)}
+SENT_US = {"deep": (6, "많이 빠진 뒤", 1.5, 56)}
+
+
+def _q_day(q, kind, code):
+    if not q or q.get("price") is None or not q.get("time"):
+        return None
+    us_day = kind in ("world_index", "us_stock") and not is_cn(code)
+    return _kst_day(q["time"] - 14 * 3600) if us_day else _kst_day(q["time"])
+
+
+def _unit(x, a, b):
+    return _clip((x - a) / (b - a), 0.0, 1.0)
+
+
+def _mean(xs):
+    return sum(xs) / len(xs) if xs else None
+
+
+def chart_read(h, q, kind, code):
+    """일봉(시가·고가·저가·종가·거래량)과 지금 시세 → 심리 온도·회전율·거래량 흐름. 자료가 모자라면 그 값만 비워요."""
+    vs = list((h or {}).get("v") or [])
+    if len(vs) < 26:
+        return {}
+    days, closes = merged_closes(h, dict(q or {}, kind=kind, code=code))
+    p = closes[-1]
+    today = _q_day(q, kind, code)
+    if len(days) > len(h["d"]):
+        vs.append(q.get("vol") or 0)
+    elif today == days[-1] and q.get("vol"):
+        vs[-1] = q["vol"]
+    live = (q or {}).get("status") == "OPEN"      # 장중이면 오늘 거래량은 아직 일부라, 어제까지의 닷새와 견줘 큰 쪽을 써요
+    m5 = _mean(vs[-5:])
+    if live:
+        m5 = max(m5, _mean(vs[-6:-1]))
+    base, v20 = _mean(vs[-25:-5]), _mean(vs[-21:-1])
+    out = {"vr": vs[-1] / v20 if v20 else None, "v5": m5 / base if base else None}
+    ma20, rsi = _sma(closes, 20), _rsi(closes)
+    if len(closes) >= 60 and ma20 and rsi is not None and base:
+        near = closes[-120:]
+        lo, hi = min(near), max(near)
+        out["dis"], out["p5"], out["p20"] = p / ma20 - 1, p / closes[-6] - 1, p / closes[-21] - 1
+        out["t"] = int(round(100 * (0.25 * _unit(rsi, 25, 75) + 0.30 * _unit(out["dis"], -0.15, 0.15) + 0.20 * _unit(out["p5"], -0.12, 0.12)
+                                    + 0.15 * _unit(out["v5"], 0.5, 2.0) + 0.10 * ((p - lo) / (hi - lo) if hi > lo else 0.5)) + 1e-9))
+    mcap = (q or {}).get("mcap")
+    if mcap and p and mcap / p > 1000:
+        out["turn"] = m5 / (mcap / p) * 100       # 최근 닷새 하루 평균 거래량 ÷ 전체 주식 수 (%)
+    if len(closes) >= 22:
+        out["brk"] = p > max(closes[-21:-1])
+        up = sum(v for v, a, b in zip(vs[-20:], closes[-20:], closes[-21:-1]) if a > b)
+        dn = sum(v for v, a, b in zip(vs[-20:], closes[-20:], closes[-21:-1]) if a < b)
+        out["ob"] = (up - dn) / (up + dn) if up + dn else 0.0
+    fr = [x for x in (h.get("f") or []) if x is not None]
+    if len(fr) >= 6 and kind == "kr_stock" and any(fr):
+        out["fr"], out["fr5"] = fr[-1], round(fr[-1] - fr[-6], 2)
+    return out
+
+
+def sent_factors(c, kind, code, etf, pct):
+    """chart_read 결과 → 점수에 넣는 신호 [(이름표, 점수, 제목, 설명)]"""
+    out = []
+
+    def add(tab, k, text):
+        pts, t, ex, win = tab[k]
+        out.append((k, pts, t, f"{text} 과거 시험에서는 5일 뒤 시장보다 평균 {ex:+.1f}%, 시장을 이긴 경우 {win}%였어요."))
+    if not c or etf:
+        return out
+    t, turn = c.get("t"), c.get("turn")
+    if kind == "kr_stock":
+        if t is not None and t >= 70:
+            add(SENT_KR, "hot3" if t >= 90 else "hot2" if t >= 80 else "hot1", f"투자 심리 온도가 {t}도예요. 최근 상승과 거래량이 한꺼번에 몰렸어요.")
+        elif t is not None and t <= 10:
+            add(SENT_KR, "cold", f"투자 심리 온도가 {t}도로 바닥권이에요. 많이 빠지고 관심도 식었어요.")
+        if turn is not None and turn >= 3:
+            add(SENT_KR, "turn3" if turn >= 10 else "turn2" if turn >= 5 else "turn1",
+                f"최근 닷새 동안 하루 평균 전체 주식의 {turn:.1f}%가 거래됐어요. 짧게 사고파는 사람이 많다는 뜻이에요.")
+        if pct is not None and pct >= 10 and (c.get("vr") or 0) >= 3:
+            add(SENT_KR, "surge", f"오늘 {pct:+.1f}%, 거래량은 평소의 {c['vr']:.1f}배예요.")
+        elif c.get("brk") and (c.get("vr") or 0) >= 1.5:
+            add(SENT_KR, "brk", f"거래량이 평소의 {c['vr']:.1f}배로 늘며 20일 최고가를 넘었어요. 이때 따라 사면 불리한 경우가 많았어요.")
+        if c.get("ob") is not None and c["ob"] <= -0.35:
+            add(SENT_KR, "dist", "최근 20일 거래가 내린 날에 몰려 있어요. 팔 사람이 많이 판 모양이에요.")
+    elif not is_cn(code) and "dis" in c and (c["dis"] <= -0.15 or c["p20"] <= -0.25):
+        add(SENT_US, "deep", f"20일 평균보다 {c['dis'] * 100:+.0f}%, 한 달 전보다 {c['p20'] * 100:+.0f}%예요.")
+    return out
+
+
+def too_hot(e, sc):
+    """따라 사기엔 이미 많이 몰린 상태인가 → 이유 문장 (아니면 None)"""
+    pct, rsi, c = e.get("pct"), (e.get("ind") or {}).get("rsi"), e.get("ch") or {}
+    if pct is not None and pct >= float(sc.get("chase_pct", 12)):
+        return f"오늘 이미 {pct:+.1f}% 올라 따라 사면(추격 매수) 되돌림에 물리기 쉬워요."
+    if e.get("kind") == "kr_stock" and e.get("type") != "etf":
+        if (c.get("turn") or 0) >= 5:
+            return "거래가 지나치게 몰려 있어요."
+        if (c.get("t") or 0) >= 80:
+            return "투자 심리가 과열이에요."
+    if rsi is not None and rsi >= float(sc.get("chase_rsi", 75)):
+        return f"RSI가 {rsi:.0f}까지 올라 단기 과열 구간이에요."
+    return None
+
+
 def outlook(e, closes, kind, ctx):
-    """1~2일 단기 전망: 추세·모멘텀·과열·거래량·뉴스·공시·시장 분위기를 점수로 합친 규칙 기반 추정."""
-    ind, p, cur, code = e.get("ind") or {}, e.get("price"), e.get("currency"), e.get("code")
-    F = []
+    """1~5일 단기 전망: 과거 시험을 통과한 심리·거래량 신호에 최근 이틀 뉴스·공시를 더한 규칙 기반 추정.
+    추세 지표(정배열·MACD 등)와 시장 분위기는 시험에서 앞날을 맞히지 못해 점수에 넣지 않아요."""
+    code, F, ids = e.get("code"), [], []
 
     def add(pts, t, why):
         pts = int(round(pts))
         if pts:
             F.append({"p": pts, "t": t, "why": why})
-
-    ma5, ma20, ma60 = ind.get("ma5"), ind.get("ma20"), ind.get("ma60")
-    if ma5 and ma20 and ma60:
-        if ma5 > ma20 > ma60:
-            add(15, "정배열", "5일·20일·60일 평균선이 위에서부터 차례로 놓여 있어 상승 추세가 이어지는 중이에요.")
-        elif ma5 < ma20 < ma60:
-            add(-15, "역배열", "5일·20일·60일 평균선이 아래에서부터 차례로 놓여 있어 하락 추세가 이어지는 중이에요.")
-    if ma20 and p:
-        gap = (p - ma20) / ma20 * 100
-        add(10 if p >= ma20 else -10, "20일선 위" if p >= ma20 else "20일선 아래",
-            f"현재가 {_money(p, cur)}가 20일 평균 {_money(ma20, cur)}보다 {abs(gap):.1f}% {'높아' if p >= ma20 else '낮아'}요.")
-    if len(closes) >= 36:
-        line = [a - b for a, b in zip(_ema(closes, 12), _ema(closes, 26))]
-        sig = _ema(line, 9)
-        h0, h1 = line[-1] - sig[-1], line[-2] - sig[-2]
-        add(10 if h0 > 0 else -10, "MACD 상승 흐름" if h0 > 0 else "MACD 하락 흐름",
-            f"MACD가 신호선보다 {'위' if h0 > 0 else '아래'}에 있어 {'오르는' if h0 > 0 else '내리는'} 쪽 힘이 우세해요.")
-        if abs(h0 - h1) > abs(h0) * 0.02:
-            add(5 if h0 > h1 else -5, "모멘텀 강해짐" if h0 > h1 else "모멘텀 약해짐",
-                f"MACD와 신호선의 차이가 어제보다 {'커졌어요(위쪽으로)' if h0 > h1 else '줄었어요(아래쪽으로)'}. "
-                f"{'오르는 속도가 붙고' if h0 > h1 else '오르는 힘이 빠지고'} 있다는 뜻이에요.")
-    rsi = ind.get("rsi")
-    if rsi is not None:
-        if rsi >= 75:
-            add(-15, "RSI 과열", f"RSI {rsi:.0f}: 단기간 많이 올라 하루 이틀 쉬어 가는(되돌림) 경우가 많은 구간이에요.")
-        elif rsi >= 70:
-            add(-8, "RSI 과열 근접", f"RSI {rsi:.0f}: 과열권(70 이상)이라 상승 속도가 둔해지기 쉬워요.")
-        elif rsi <= 25:
-            add(15, "RSI 침체", f"RSI {rsi:.0f}: 많이 팔려 기술적 반등이 나오기 쉬운 구간이에요.")
-        elif rsi <= 30:
-            add(8, "RSI 침체 근접", f"RSI {rsi:.0f}: 침체권(30 이하)이라 하락 속도가 둔해지기 쉬워요.")
-    pct = e.get("pct")
-    if pct is not None and abs(pct) >= 3:
-        add(6 if pct > 0 else -6, "오늘 큰 상승" if pct > 0 else "오늘 큰 하락",
-            f"오늘 {pct:+.1f}% 움직였어요. 큰 움직임은 하루 이틀 더 이어지는 경우가 많아요.")
-    vol, vol20 = e.get("vol"), e.get("vol20")
-    if vol and vol20 and pct and vol / vol20 >= 1.8:
-        add(8 if pct > 0 else -8, "거래량 실린 상승" if pct > 0 else "거래량 실린 하락",
-            f"평소의 {vol / vol20:.1f}배 거래량과 함께 {'올라' if pct > 0 else '내려'} 그 방향에 힘이 실렸어요.")
+    c = e.get("ch") or {}
+    for k, pts, t, why in sent_factors(c, kind, code, e.get("type") == "etf", e.get("pct")):
+        add(pts, t, why)
+        ids.append(k)
     since = time.time() - 48 * 3600
     nws = [x for x in ctx.get("news", {}).get(code, []) if (x.get("time") or 0) >= since]
     good = sum(1 for x in nws if x.get("level") == "good")
@@ -1635,29 +1727,19 @@ def outlook(e, closes, kind, ctx):
         add(-min(24, 12 * len(dz)), "주의 공시", f"최근 이틀 주의 공시 {len(dz)}건: " + _trim(dz[0].get("title", ""), 40))
     if gd:
         add(min(16, 8 * len(gd)), "호재 공시", f"최근 이틀 호재 공시 {len(gd)}건: " + _trim(gd[0].get("title", ""), 40))
-    kr, us, cn = ctx.get("kr"), ctx.get("us"), ctx.get("cn")
-    if kind == "us_stock" and is_cn(e.get("code")):
-        if cn is not None:
-            add(_clip(cn * 3, -8, 8), "중국 시장 분위기", f"상해종합·항셍 평균 {cn:+.2f}%예요.")
-        if us is not None:
-            add(_clip(us * 1.5, -4, 4), "미국 증시", f"S&P 500·나스닥 평균 {us:+.2f}%예요.")
-    elif kind == "kr_stock":
-        if kr is not None:
-            add(_clip(kr * 3, -8, 8), "국내 시장 분위기", f"코스피·코스닥 평균 {kr:+.2f}%예요.")
-        if us is not None:
-            add(_clip(us * 2, -6, 6), "미국 증시", f"S&P 500·나스닥 평균 {us:+.2f}%예요. 다음 날 국내 장에 영향을 주곤 해요.")
-    elif us is not None:
-        add(_clip(us * 3, -8, 8), "미국 시장 분위기", f"S&P 500·나스닥 평균 {us:+.2f}%예요.")
     total = int(_clip(sum(f["p"] for f in F), -100, 100))
-    label = ("상승 우세" if total >= 30 else "약한 상승" if total >= 10 else
-             "하락 우세" if total <= -30 else "약한 하락" if total <= -10 else "중립")
-    d = "up" if total >= 10 else "down" if total <= -10 else "flat"
+    label = ("상승 우세" if total >= 20 else "약한 상승" if total >= 8 else
+             "하락 우세" if total <= -20 else "약한 하락" if total <= -8 else "중립")
+    d = "up" if total >= 8 else "down" if total <= -8 else "flat"
     same = sum(1 for f in F if (f["p"] > 0) == (total > 0)) if total else 0
     F.sort(key=lambda f: -abs(f["p"]))
-    return {"score": total, "label": label, "dir": d, "agree": [same, len(F)], "factors": F}
+    # 채점용 꼬리표: 점수에 넣은 신호와, 아직 시험 중인 외국인 지분 변화
+    if c.get("fr5") is not None and abs(c["fr5"]) >= 0.3:
+        ids.append("fr+" if c["fr5"] > 0 else "fr-")
+    return {"score": total, "label": label, "dir": d, "agree": [same, len(F)], "factors": F, "ids": ids}
 
 
-def outlook_ctx(indices, news, dart_items):
+def outlook_ctx(indices, news, dart_items, fin=None):
     def avg(codes):
         v = [x["pct"] for x in indices if x.get("symbol") in codes and x.get("pct") is not None]
         return sum(v) / len(v) if v else None
@@ -1670,13 +1752,21 @@ def outlook_ctx(indices, news, dart_items):
             continue
         if seen >= since:
             dart.setdefault(x.get("stock_code"), []).append(x)
-    return {"kr": avg(("KOSPI", "KOSDAQ")), "us": avg((".INX", ".IXIC")), "cn": avg((".SSEC", ".HSI")), "news": news, "dart": dart}
+    return {"kr": avg(("KOSPI", "KOSDAQ")), "us": avg((".INX", ".IXIC")), "cn": avg((".SSEC", ".HSI")), "news": news, "dart": dart, "fin": fin or {}}
+
+
+OL_VER = 2          # 전망 계산을 바꾸면 올려요 (예전 방식의 기록과 섞이지 않게)
+OL_DAYS = 5         # 며칠 뒤에 채점하나 (거래일)
+OL_INDEX = {"kr": "kr_index:KOSPI", "us": "world_index:.INX", "cn": "world_index:.SSEC"}
 
 
 def track_outlooks(cache, stocks, targets, ts):
-    """장 마감 뒤 그날의 전망을 기록하고, 2거래일 뒤 종가로 맞았는지 채점해요."""
+    """장 마감 뒤 그날의 전망을 기록하고, 5거래일 뒤 '시장보다 나았는지'로 맞았는지 채점해요. 신호별 기록도 남겨요."""
     log = cache.setdefault("olog", [])
+    if any(r.get("v") != OL_VER for r in log):
+        log[:] = [r for r in log if r.get("v") == OL_VER]
     kinds = {t["code"]: t["kind"] for t in targets}
+    kinds.update({e["code"]: e["kind"] for e in stocks if e.get("code") and e.get("kind")})
     have = {(r["c"], r["d"]) for r in log}
     for e in stocks:
         ol, code = e.get("outlook"), e.get("code")
@@ -1687,24 +1777,38 @@ def track_outlooks(cache, stocks, targets, ts):
             continue
         d = _kst_day(ses[0])
         if (code, d) not in have:
-            log.append({"c": code, "d": d, "s": ol["score"]})
+            log.append({"c": code, "d": d, "s": ol["score"], "f": ol.get("ids") or [], "v": OL_VER, "k": kinds[code]})
             have.add((code, d))
-    for r in log:
-        if "r" in r or r["c"] not in kinds:
-            continue
-        key = kinds[r["c"]] + ":" + r["c"]
+
+    def ret(key, kind, code, d):
         h = cache.get("h", {}).get(key)
         if not h:
+            return None
+        days, closes = merged_closes(h, dict(cache.get("q", {}).get(key) or {}, kind=kind, code=code))
+        if d not in days:
+            return None
+        i = days.index(d)
+        return closes[i + OL_DAYS] / closes[i] - 1 if i + OL_DAYS < len(days) and closes[i] else None
+    for r in log:
+        if "r" in r:
             continue
-        days, closes = merged_closes(h, dict(cache.get("q", {}).get(key) or {}, kind=kinds[r["c"]], code=r["c"]))
-        if r["d"] in days:
-            i = days.index(r["d"])
-            if i + 2 < len(days) and closes[i]:
-                r["r"] = round(closes[i + 2] / closes[i] - 1, 4)
-    del log[:-3000]
-    stats, per = {"all": [0, 0]}, {}
+        a = ret(r["k"] + ":" + r["c"], r["k"], r["c"], r["d"])
+        ik = OL_INDEX["kr" if r["k"] == "kr_stock" else "cn" if is_cn(r["c"]) else "us"]
+        b = ret(ik, ik.split(":")[0], ik.split(":")[1], r["d"])
+        if a is not None and b is not None:
+            r["r"] = round(a - b, 4)
+    old = _kst_day(ts - 45 * 86400)
+    log[:] = [r for r in log if "r" in r or r["d"] >= old][-6000:]     # 목록에서 뺀 종목은 45일 뒤 지워요
+    stats, per, sig = {"all": [0, 0]}, {}, {}
     for r in reversed(log):
-        if "r" not in r or abs(r["s"]) < 10:
+        if "r" not in r:
+            continue
+        for k in r.get("f") or []:
+            g = sig.setdefault(k, [0, 0.0, 0])          # 몇 번 · 시장 대비 수익률 합(%) · 시장을 이긴 횟수
+            g[0] += 1
+            g[1] = round(g[1] + r["r"] * 100, 2)
+            g[2] += int(r["r"] > 0)
+        if abs(r["s"]) < 8:
             continue
         hit = int((r["s"] > 0) == (r["r"] > 0))
         a = per.setdefault(r["c"], [0, 0])
@@ -1716,7 +1820,21 @@ def track_outlooks(cache, stocks, targets, ts):
             stats["all"][1] += 1
     stats.update(per)
     stats["pending"] = sum(1 for r in log if "r" not in r)
+    stats["sig"], stats["ver"] = sig, OL_VER
     return stats
+
+
+def fin_lookup(fin, kind, code):
+    """재무 줄 찾기: 국내 우선주(끝자리가 0이 아님)는 보통주 것으로, 미국은 거래소 꼬리표를 떼고"""
+    if not fin:
+        return None
+    if kind == "kr_stock":
+        t = fin.get("kr") or {}
+        return t.get(code) or t.get(code[:-1] + "0")
+    if is_cn(code):
+        return None
+    t = fin.get("us") or {}
+    return t.get(code) or t.get(code.split(".")[0]) or t.get(code.replace(".", "-"))
 
 
 def market_entry(tgt, cache, ts, ctx=None):
@@ -1742,6 +1860,12 @@ def market_entry(tgt, cache, ts, ctx=None):
     for k in ("price", "prev", "chg", "high", "low"):
         e[k] = r(q.get(k))
     e["st"] = q.get("status", "")
+    if q.get("mcap") and tgt["kind"] in ("kr_stock", "us_stock"):
+        e["mc"] = q["mcap"]
+    if ctx is not None and e.get("type") != "etf":
+        row = fin_lookup(ctx.get("fin"), tgt["kind"], tgt["code"])
+        if row:
+            e["fin"] = row
     if is_cn(tgt["code"]):
         e["delay"] = 0 if q.get("src") == "em" else 15   # 네이버 중국·홍콩 시세는 15분 지연
     ses = session_window(tgt["kind"], ts, tgt["code"])
@@ -1767,7 +1891,9 @@ def market_entry(tgt, cache, ts, ctx=None):
         lo = [x for x in (h.get("lo52"), q.get("low"), q.get("price")) if x is not None]
         e["hi52"], e["lo52"], e["vol20"] = r(max(hi)), r(min(lo)), h.get("vol20")
         if ctx is not None and tgt["kind"] in ("kr_stock", "us_stock"):
+            e["ch"] = chart_read(h, q, tgt["kind"], tgt["code"])
             e["outlook"] = outlook(e, closes, tgt["kind"], ctx)
+            e["ch"] = {k: (v if isinstance(v, (bool, int)) else round(v, 4)) for k, v in e["ch"].items() if v is not None}
         cut = max(0, len(days) - 63)
         sel = list(range(0, cut, 3)) + list(range(cut, len(days)))
         if sel:
@@ -2077,9 +2203,9 @@ class NameIndex:
 
 
 def kr_names_from_corpcode(raw):
-    """DART corpCode.xml(zip) → {종목코드: 회사명} (상장사만)"""
+    """DART corpCode.xml(zip) → ({종목코드: 회사명}, {종목코드: DART 고유번호}) (상장사만)"""
     zf = zipfile.ZipFile(io.BytesIO(raw))
-    out = {}
+    out, corps = {}, {}
     with zf.open(zf.namelist()[0]) as fp:
         for _, el in ET.iterparse(fp):
             if el.tag != "list":
@@ -2087,8 +2213,9 @@ def kr_names_from_corpcode(raw):
             sc = (el.findtext("stock_code") or "").strip()
             if len(sc) == 6 and sc.isalnum():
                 out[sc] = (el.findtext("corp_name") or "").strip()
+                corps[sc] = (el.findtext("corp_code") or "").strip()
             el.clear()
-    return out
+    return out, corps
 
 
 def build_name_index(kr_names, exclude_codes=()):
@@ -2523,12 +2650,266 @@ def china_rank(stories, index, ts, show=8, name_of=None, held_names=(), leads=()
     return out[:show]
 
 
+# ---------------------------------------------------------------- 재무제표 (국내 DART · 미국 SEC)
+# 한 회사 = 숫자 22개 (국내는 억 원, 미국은 백만 달러)
+# 0 사업연도 · 1~3 매출·영업이익·순이익 · 4~6 그 전해 · 7~9 두 해 전 · 10~13 자산·부채·자본·자본금(가장 최근)
+# 14 금융업(1) · 15 올해 어디까지(20263 = 2026년 3분기까지) · 16~18 올해 누적 매출·영업이익·순이익 · 19~21 지난해 같은 기간
+# 재무는 1~5일 가격을 맞히는 신호가 아니라 위험한 회사를 거르는 안전장치예요. 대시보드의 finRead 도 같은 기준이에요.
+FIN_LEN = 22
+
+
+def fin_money(v, us):
+    if v is None:
+        return "-"
+    a, sg = abs(v), "-" if v < 0 else ""
+    if us:
+        return f"{sg}{a / 100:,.1f}억 달러" if a >= 100 else f"{sg}{a:,.0f}백만 달러"
+    return f"{sg}{a / 10000:,.1f}조 원" if a >= 10000 else f"{sg}{a:,.0f}억 원"
+
+
+def _grow(a, b):
+    return a / b - 1 if a is not None and b is not None and b > 0 else None
+
+
+def _ro(money):
+    return money + ("로" if money.endswith("달러") else "으로")
+
+
+def fin_read(r, mcap, us):
+    """재무 숫자 → 등급·점수·이유. mcap 은 같은 단위(억 원 · 백만 달러)의 시가총액"""
+    if not r or len(r) < FIN_LEN:
+        return None
+    rev, op, ni, rev1, op1, op2 = r[1], r[2], r[3], r[4], r[5], r[8]
+    liab, eq, cap, fco, q = r[11], r[12], r[13], r[14], r[15]
+    crev, cop, cni, crev1, cop1, cni1 = r[16:22]
+    cum = bool(q) and (cop is not None or crev is not None)
+    A = (crev, cop, crev1, cop1) if cum else (rev, op, rev1, op1)
+    when = (f"{q // 10}년 {q % 10}분기까지" if q % 10 > 1 else f"{q // 10}년 1분기") if cum else f"{r[0]}년"
+    s, items, danger = 0, [], []
+
+    def add(pts, t, short, why):       # 항목: [좋음·나쁨, 이름, 짧은 말, 설명]
+        nonlocal s
+        s += pts
+        items.append(["pos" if pts > 0 else "neg", t, short, why])
+
+    def pct(x):
+        return f"{x * 100:+.0f}%"
+    g = _grow(A[0], A[2])
+    if g is not None and abs(g) >= 0.10:
+        add(1 if g > 0 else -1, "매출 증가" if g > 0 else "매출 감소", "매출 " + pct(g), f"{when} 매출이 {_ro(fin_money(A[0], us))} 1년 전보다 {pct(g)}예요.")
+    o, o1 = A[1], A[3]
+    if o is not None and o1 is not None:
+        if o > 0 >= o1:
+            add(1, "흑자 전환", "영업 흑자 전환", f"{when} 영업이익이 {_ro(fin_money(o, us))}, 1년 전 적자에서 벗어났어요.")
+        elif o <= 0 < o1:
+            add(-2, "적자 전환", "영업 적자 전환", f"{when} 영업손실이 {_ro(fin_money(-o, us))}, 1년 전 흑자({fin_money(o1, us)})에서 돌아섰어요.")
+        elif o <= 0:
+            add(-2, "영업 적자", "영업 적자", f"{when} 영업손실이 {_ro(fin_money(-o, us))}, 1년 전에도 적자였어요.")
+        elif o / o1 - 1 >= 0.10:
+            add(1, "이익 증가", "영업이익 " + pct(o / o1 - 1), f"{when} 영업이익이 {_ro(fin_money(o, us))} 1년 전보다 {pct(o / o1 - 1)}예요.")
+        elif o / o1 - 1 <= -0.20:
+            add(-1, "이익 감소", "영업이익 " + pct(o / o1 - 1), f"{when} 영업이익이 {_ro(fin_money(o, us))} 1년 전보다 {pct(o / o1 - 1)}예요.")
+    opm = o / A[0] if o is not None and A[0] else None
+    if opm is not None and opm >= 0.10:
+        add(1, "이익률 높음", f"영업이익률 {opm * 100:.0f}%", f"매출 100 중 {opm * 100:.0f}이 영업이익으로 남아요.")
+    ttm = ni
+    if ni is not None and cum and cni is not None and cni1 is not None:
+        ttm = ni + cni - cni1
+    roe = ttm / eq if ttm is not None and eq and eq > 0 else None
+    if roe is not None and roe >= 0.10:
+        add(1, "자본 효율 좋음", f"ROE {roe * 100:.0f}%", f"자기자본으로 1년에 {roe * 100:.0f}%를 벌고 있어요(ROE).")
+    elif ttm is not None and ttm < 0:
+        add(-1, "순손실", "순손실", f"최근 1년 순손실이 {fin_money(-ttm, us)}예요.".replace("원예요", "원이에요"))
+    streak = op is not None and op1 is not None and op2 is not None and max(op, op1, op2) < 0 and not (cum and cop is not None and cop > 0)
+    if streak:
+        add(-2, "3년 넘게 적자", "3년 연속 적자", f"{r[0] - 2}년부터 {r[0]}년까지 해마다 영업 적자였어요.")
+    dr = liab / eq if liab is not None and eq and eq > 0 else None
+    if dr is not None and not fco:
+        if dr <= 1.0:
+            add(1, "빚 부담 낮음", f"부채비율 {dr * 100:.0f}%", f"부채가 자기자본의 {dr * 100:.0f}%예요(부채비율).")
+        elif dr >= 2.0:
+            add(-2 if dr >= 4.0 else -1, "빚 부담 매우 큼" if dr >= 4.0 else "빚 부담 큼", f"부채비율 {dr * 100:.0f}%", f"부채가 자기자본의 {dr * 100:.0f}%예요(부채비율).")
+    if eq is not None and eq <= 0:
+        if us and (op or 0) > 0:
+            add(-1, "자본 마이너스", "자본 마이너스", "자기자본이 0보다 작아요. 돈을 버는 회사라 자사주를 많이 사들인 영향일 수 있어요.")
+        else:
+            danger.append("자본잠식")
+            add(-4, "완전 자본잠식", "완전 자본잠식", f"쌓인 손실이 자본을 모두 갉아먹었어요(자본 {fin_money(eq, us)}).")
+    elif not us and eq is not None and cap and eq < cap:
+        k = (cap - eq) / cap
+        if k >= 0.5:
+            danger.append("자본잠식")
+        add(-4 if k >= 0.5 else -2, "자본잠식", f"자본잠식 {k * 100:.0f}%", f"자본금의 {k * 100:.0f}%가 손실로 사라졌어요.")
+    if streak and dr is not None and dr >= 2.0 and not fco:
+        danger.append("적자가 이어지는데 빚도 많음")
+    per = mcap / ttm if mcap and ttm and ttm > 0 else None
+    pbr = mcap / eq if mcap and eq and eq > 0 else None
+    grade, pts = (("위험", -20) if danger else ("좋음", 6) if s >= 3 else ("주의", -6) if s <= -2 else ("보통", 0))
+
+    def n(x, k=1):
+        return None if x is None else round(x, k)
+    return {"g": grade, "p": pts, "s": s, "why": danger, "items": items, "when": when, "per": n(per), "pbr": n(pbr, 2),
+            "roe": n(roe * 100 if roe is not None else None), "dr": n(dr * 100 if dr is not None and not fco else None, 0),
+            "opm": n(opm * 100 if opm is not None else None), "gr": n(g * 100 if g is not None else None)}
+
+
+def fin_line(f, k):
+    """카드에 넣을 한 줄: '재무 좋음: 2026년 3분기까지 매출 +23% · 영업이익 +79% …'"""
+    xs = [x[2] for x in f["items"] if x[0] == k]
+    return f"재무 {f['g']}: {f['when']} " + " · ".join(xs)
+
+
+def fin_of(e):
+    """종목 항목(e)에 붙은 재무 숫자와 시가총액으로 등급 계산"""
+    us = e.get("currency") == "USD"
+    if not e.get("fin") or e.get("currency") not in ("KRW", "USD"):
+        return None
+    mc = e.get("mc")
+    return fin_read(e["fin"], mc / (1e6 if us else 1e8) if mc else None, us)
+
+
+def _famt(v):
+    """'1,234,567' / '-' / '' → 숫자 (원)"""
+    s = str(v or "").replace(",", "").strip()
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+_FIN_ACC = {"매출액": "rev", "영업이익": "op", "당기순이익": "ni", "자산총계": "as", "부채총계": "li", "자본총계": "eq", "자본금": "cap",
+            "유동자산": "ca", "영업수익": "rev", "수익(매출액)": "rev"}
+
+
+def parse_dart_fin(rows):
+    """다중회사 주요계정 응답 list → {종목코드: {계정: [당기, 전기, 전전기, 당기누적, 전기누적]}} (연결이 있으면 연결, 없으면 개별)"""
+    got = {}
+    for x in rows or []:
+        code = str(x.get("stock_code") or "").strip()
+        nm = re.sub(r"\s+", "", str(x.get("account_nm") or ""))
+        k = _FIN_ACC.get(nm) or _FIN_ACC.get(re.sub(r"\(손실\)|\(순손실\)", "", nm))
+        if len(code) != 6 or not k or (x.get("currency") or "KRW") != "KRW":
+            continue
+        d = got.setdefault(code, {}).setdefault(x.get("fs_div") or "OFS", {})
+        if k not in d:
+            d[k] = [_famt(x.get(f)) for f in ("thstrm_amount", "frmtrm_amount", "bfefrmtrm_amount", "thstrm_add_amount", "frmtrm_add_amount")]
+    out = {}
+    for code, fs in got.items():
+        c, o = fs.get("CFS") or {}, fs.get("OFS") or {}
+        out[code] = c if "eq" in c and ("op" in c or "ni" in c) else (o or c)
+    return out
+
+
+def _eok(v):
+    if v is None:
+        return None
+    v = v / 1e8
+    return round(v, 1) if abs(v) < 100 else int(round(v))
+
+
+def fin_row(a, year, q, qkey):
+    """연간(a)·분기(q) 계정 → 22칸 한 줄"""
+    a, q = a or {}, q or {}
+    if not a and not q:
+        return None
+    g = lambda d, k, i: (d.get(k) or [None] * 5)[i]                    # noqa: E731
+    r = [year] + [_eok(g(a, k, i)) for i in (0, 1, 2) for k in ("rev", "op", "ni")]
+    b = q if g(q, "eq", 0) is not None else a
+    r += [_eok(g(b, k, 0)) for k in ("as", "li", "eq", "cap")]
+    r.append(0 if (g(a, "ca", 0) is not None or g(q, "ca", 0) is not None) else 1)
+    cum = []
+    for add, one in ((3, 0), (4, 1)):    # 누적 금액이 있으면 누적, 1분기처럼 비어 있으면 그 분기 금액
+        for k in ("rev", "op", "ni"):
+            v = g(q, k, add)
+            cum.append(_eok(v if v is not None else g(q, k, one) if qkey and qkey % 10 == 1 else None))
+    has = any(x is not None for x in cum[:3])
+    r.append(qkey if q and has else 0)
+    return r + (cum if q and has else [None] * 6)
+
+
+def fin_reports(d):
+    """오늘(d) 기준으로 나와 있어야 할 가장 최근 보고서: 사업보고서 연도, (분기 보고서 연도, 코드, 몇 분기)"""
+    md = (d.month, d.day)
+    year = d.year - 1 if md >= (4, 1) else d.year - 2
+    if md >= (11, 15):
+        q = (d.year, "11014", 3)
+    elif md >= (8, 15):
+        q = (d.year, "11012", 2)
+    elif md >= (5, 16):
+        q = (d.year, "11013", 1)
+    elif md >= (4, 1):
+        q = None                                                # 막 나온 사업보고서가 가장 최근
+    else:
+        q = (d.year - 1, "11014", 3)
+    return year, q
+
+
+SEC_TICKERS = "https://www.sec.gov/files/company_tickers_exchange.json"
+SEC_FRAME = "https://data.sec.gov/api/xbrl/frames/us-gaap/{tag}/USD/{per}.json"
+SEC_REV = ("Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax")
+
+
+def sec_get(url, contact):
+    """SEC 는 누가 받는지 밝히라고 해요 (User-Agent). 압축으로 받아 데이터를 아껴요."""
+    rq = urllib.request.Request(url, headers={"User-Agent": f"invest-radar {contact}", "Accept-Encoding": "gzip"})
+    with urllib.request.urlopen(rq, timeout=60) as r:
+        body = r.read()
+        if (r.headers.get("Content-Encoding") or "").lower() == "gzip" or body[:2] == b"\x1f\x8b":
+            body = gzip.decompress(body)
+    return json.loads(body.decode("utf-8", "replace"))
+
+
+def sec_plan(d):
+    """받을 표 목록 [(항목, 기간)] 과 기준 (연도, 올해 분기 수)"""
+    md = (d.month, d.day)
+    year = d.year - 1 if md >= (3, 10) else d.year - 2
+    qn = 3 if md >= (11, 20) else 2 if md >= (8, 20) else 1 if md >= (5, 20) else 0
+    qy = d.year
+    if not qn and md < (3, 10):
+        qy, qn = d.year - 1, 3
+    jobs = []
+    for tag in SEC_REV + ("OperatingIncomeLoss", "NetIncomeLoss"):
+        jobs += [(tag, f"CY{year}"), (tag, f"CY{year - 1}")]
+        jobs += [(tag, f"CY{y}Q{i}") for y in (qy, qy - 1) for i in range(1, qn + 1)]
+    jobs.append(("OperatingIncomeLoss", f"CY{year - 2}"))
+    inst = f"CY{qy}Q{qn}I" if qn else f"CY{year}Q4I"
+    jobs += [(t, inst) for t in ("Assets", "Liabilities", "StockholdersEquity")]
+    return jobs, year, qy, qn, inst
+
+
+def sec_rows(tick, got, year, qy, qn, inst):
+    """받은 표들 → {티커: 22칸}. tick: {티커: cik}, got: {(항목, 기간): {cik: 값}}"""
+    out = {}
+    mm = lambda v: None if v is None else (round(v / 1e6, 1) if abs(v) < 1e8 else int(round(v / 1e6)))   # noqa: E731
+    for t, cik in tick.items():
+        def v(tag, per):
+            return (got.get((tag, per)) or {}).get(cik)
+
+        def cum(tag, y):
+            xs = [v(tag, f"CY{y}Q{i}") for i in range(1, qn + 1)]
+            return sum(xs) if xs and all(x is not None for x in xs) else None
+        rev = SEC_REV[0] if v(SEC_REV[0], f"CY{year}") is not None else SEC_REV[1]
+        r = [year]
+        for y in (year, year - 1, year - 2):
+            r += [mm(v(rev, f"CY{y}")), mm(v("OperatingIncomeLoss", f"CY{y}")), mm(v("NetIncomeLoss", f"CY{y}"))]
+        a, li, eq = v("Assets", inst), v("Liabilities", inst), v("StockholdersEquity", inst)
+        if li is None and a is not None and eq is not None:
+            li = a - eq
+        r += [mm(a), mm(li), mm(eq), None, 1 if r[2] is None else 0]
+        c = [mm(cum(k, y)) for y in (qy, qy - 1) for k in (rev, "OperatingIncomeLoss", "NetIncomeLoss")]
+        has = qy > year and any(x is not None for x in c[:3])
+        r += [qy * 10 + qn if has else 0] + (c if has else [None] * 6)
+        if sum(x is not None for x in r[1:14]) >= 4:
+            out[t] = r
+    return out
+
+
 def classify_pick(e, news, sc):
     """발굴 종목 하나 → 진입 검토(buy) / 지켜보기(watch) / 위험(risk) 와 이유"""
     ns = news["score"]
-    ind, ol = e.get("ind") or {}, e.get("outlook") or {}
+    ol = e.get("outlook") or {}
     osc = ol.get("score", 0) if ol else 0
-    pct, rsi, p, ma20 = e.get("pct"), ind.get("rsi"), e.get("price"), ind.get("ma20")
+    pct = e.get("pct")
     pros, cons = [], []
     good = [s for s in news["stories"] if s["level"] == "good"]
     bad = [s for s in news["stories"] if s["level"] == "danger"]
@@ -2538,32 +2919,50 @@ def classify_pick(e, news, sc):
     for s in bad[:2]:
         cons.append(("주의 공시: " if s.get("dart") else "악재 뉴스: ") + _trim(s["title"], 46) +
                     (f" ({s['n']}곳 보도)" if s["n"] > 1 else ""))
+    c = e.get("ch") or {}
+    hot = too_hot(e, sc)
+    if hot and hot.startswith(("오늘", "RSI")):
+        cons.append(hot)
     for f in (ol.get("factors") or []):
-        if f["t"] in ("뉴스 분위기",):
+        if f["t"] in ("뉴스 분위기", "호재 공시", "주의 공시"):
             continue
         (pros if f["p"] > 0 else cons).append(f"{f['t']}: {f['why']}")
-    hot = (rsi is not None and rsi >= float(sc.get("chase_rsi", 75))) or (pct is not None and pct >= float(sc.get("chase_pct", 12)))
-    if pct is not None and pct >= float(sc.get("chase_pct", 12)):
-        cons.insert(0, f"오늘 이미 {pct:+.1f}% 올라 따라 사면(추격 매수) 되돌림에 물리기 쉬워요.")
-    under = bool(ma20 and p and p < ma20)
-    total = int(round(60 * math.tanh(ns / 12) + 0.4 * _clip(osc, -100, 100)))
-    if ns <= -float(sc.get("news_min", 2.5)) or (osc <= -30 and ns < 0):
+    fin = fin_of(e)
+    if fin and fin["g"] == "좋음":
+        pros.append(fin_line(fin, "pos"))
+    elif fin and fin["g"] in ("주의", "위험"):
+        cons.insert(0 if fin["g"] == "위험" else len(cons), fin_line(fin, "neg"))
+    calm = e.get("kind") == "kr_stock" and e.get("type") != "etf" and not hot and c.get("t") is not None and c["t"] < 70 and (c.get("turn") or 0) < 3
+    if calm and ns > 0:
+        pros.append(f"아직 안 몰림: 투자 심리 온도 {c['t']}도" + (f", 하루 평균 거래는 전체 주식의 {c['turn']:.1f}%" if c.get("turn") is not None else "") +
+                    "예요. 과거 시험에서 사람이 몰린 종목은 5일 뒤 시장보다 평균 1.6% 뒤처졌는데, 여기는 해당하지 않아요.")
+    total = int(round(60 * math.tanh(ns / 12) + 0.6 * _clip(osc, -60, 60) + (fin["p"] if fin else 0)))
+    nmin = float(sc.get("news_min", 2.5))
+    if ns <= -nmin or (osc <= -20 and ns < 0):
         verdict = "risk"
         lead = "피하는 게 나은 이유가 더 많아요."
-    elif ns >= float(sc.get("news_min", 2.5)) and osc >= 10 and not hot and not under:
-        verdict = "buy"
-        lead = "뉴스와 가격 흐름이 같은 방향(상승)을 가리켜요."
-    elif ns >= float(sc.get("news_min", 2.5)):
+    elif ns >= nmin:
         verdict = "watch"
-        lead = ("좋은 뉴스는 있지만 이미 많이 올라 추격은 조심할 때예요." if hot else
-                "좋은 뉴스는 있지만 가격 흐름이 아직 따라오지 않았어요." if osc < 10 or under else "지켜볼 만해요.")
+        if hot:
+            lead = "좋은 뉴스는 있지만 이미 사람이 많이 몰렸어요. 지금 따라 사면 되돌림에 물리기 쉬워요."
+        elif fin and fin["g"] == "위험":
+            lead = f"좋은 뉴스는 있지만 회사 재무가 위험해 보여요({fin['why'][0]}). 재무부터 확인하세요."
+        elif (e.get("ind") or {}).get("rsi") is None or (e.get("kind") == "kr_stock" and e.get("type") != "etf" and c.get("t") is None):
+            lead = "좋은 뉴스는 있지만 가격·거래량 기록이 모자라, 이미 몰린 상태인지 확인하지 못했어요."
+        elif pct is not None and pct <= -3:
+            lead = "좋은 뉴스에도 오늘 크게 내리고 있어요. 내림세가 멈추는지 먼저 보세요."
+        elif osc <= -8:
+            lead = "좋은 뉴스는 있지만 심리·거래량 신호가 좋지 않아요."
+        else:
+            verdict = "buy"
+            lead = "좋은 소식이 있고, 아직 사람이 지나치게 몰리지 않았어요." if calm else "좋은 소식이 있고, 단기간에 급하게 오른 상태는 아니에요."
     else:
         return None
     # 바로 알릴 만큼 강한가: 점수가 크고, 강한 공시가 있거나 여러 매체가 강한 표현으로 보도
     strong = False
-    if verdict == "buy" and total >= float(sc.get("instant_buy_score", 45)):
+    if verdict == "buy" and total >= float(sc.get("instant_buy_score", 38)):
         strong = any(s["strong"] and (s.get("dart") or s["n"] >= 3) for s in good)
-    elif verdict == "risk" and total <= float(sc.get("instant_risk_score", -40)):
+    elif verdict == "risk" and total <= float(sc.get("instant_risk_score", -35)):
         strong = any(s["strong"] and (s.get("dart") or s["n"] >= 2) for s in bad)
     return {"verdict": verdict, "score": total, "lead": lead, "pros": pros[:4], "cons": cons[:4], "strong": strong}
 
@@ -2599,16 +2998,22 @@ def review_holding(e, comp, closes, sc, ctx_news, ctx_dart):
         add(3, "trail", f"최근 고점 {_money(peak, cur)}보다 {dd:.1f}% 내려왔어요. 오른 만큼의 수익이 줄어드는 중이에요.")
     if gain is not None and gain <= stop:
         add(3, "stop", f"매수가 {_money(buy, cur)}보다 {gain:.1f}% 내려 있어요. 손실이 더 커질 수 있는 구간이에요.")
-    rsi, ma20, hist = ind.get("rsi"), ind.get("ma20"), ind.get("macd_hist")
+    rsi, ma20 = ind.get("rsi"), ind.get("ma20")
     if rsi is not None and rsi >= 75:
         add(1, "hot", f"RSI {rsi:.0f} 과열: 단기간 많이 올라 쉬어 가는(되돌림) 경우가 많은 구간이에요.")
     if ma20 and p >= ma20 * (1 + float(sc.get("ma20_gap_pct", 15)) / 100):
         add(1, "hot", f"20일 평균({_money(ma20, cur)})보다 {(p / ma20 - 1) * 100:.0f}% 높아요. 너무 앞서 나가 되돌림이 오기 쉬워요.")
     if ma20 and p < ma20 and ((gain is not None and gain > 0) or dd <= -trail):
         add(1, "break", "20일 평균선 아래로 내려와 오르던 흐름이 꺾였어요.")
-    for f in ol.get("factors") or []:
-        if f["t"] == "모멘텀 약해짐" and hist is not None and hist > 0:
-            add(1, "fade", "MACD 오르는 힘이 줄고 있어요.")
+    c = e.get("ch") or {}
+    if e.get("kind") == "kr_stock" and e.get("type") != "etf":
+        if (c.get("turn") or 0) >= 5:
+            add(1, "hot", f"최근 닷새 하루 평균 전체 주식의 {c['turn']:.1f}%가 거래될 만큼 사람이 몰렸어요. 과거 이런 종목은 5일 뒤 시장보다 평균 2.2% 뒤처졌어요.")
+        elif (c.get("t") or 0) >= 80:
+            add(1, "hot", f"투자 심리 온도가 {c['t']}도로 과열이에요. 과거 이런 종목은 5일 뒤 시장보다 평균 1.5% 뒤처졌어요.")
+    fin = fin_of(e)
+    if fin and fin["g"] == "위험":
+        add(1, "fin", f"회사 재무가 위험해 보여요({', '.join(fin['why'])}).")
     code = e.get("code")
     since = time.time() - 48 * 3600
     dz = [x for x in ctx_dart.get(code, []) if x.get("level") == "danger"]
@@ -2617,14 +3022,20 @@ def review_holding(e, comp, closes, sc, ctx_news, ctx_dart):
         add(2, "bad", "주의 공시: " + _trim(dz[0].get("title", ""), 40))
     elif bz:
         add(1, "badnews", "주의 뉴스: " + _trim(bz[0].get("title", ""), 40))
-    if ol and ol.get("score", 0) <= -30:
-        add(1, "trend", f"1~2일 전망이 '{ol.get('label')}'({ol.get('score')})예요.")
+    if ol and ol.get("score", 0) <= -20:
+        add(1, "trend", f"1~5일 전망이 '{ol.get('label')}'({ol.get('score')})예요.")
     weight = sum(x["w"] for x in sell)
     primary = {"profit", "trail", "stop", "bad"} & set(kinds)
     if weight < int(sc.get("sell_min", 3)) or not primary:
         return None
-    hold = [f"{f['t']}: {f['why']}" for f in sorted(ol.get("factors") or [], key=lambda f: -f["p"])
-            if f["p"] > 0 and f["t"] not in ("국내 시장 분위기", "미국 증시", "미국 시장 분위기")][:3]
+    hold = [f"{f['t']}: {f['why']}" for f in sorted(ol.get("factors") or [], key=lambda f: -f["p"]) if f["p"] > 0]
+    if fin and fin["g"] == "좋음":
+        hold.append(fin_line(fin, "pos"))
+    if c.get("t") is not None and c["t"] < 70 and (c.get("turn") or 0) < 3 and e.get("kind") == "kr_stock" and "hot" not in kinds:
+        hold.append(f"아직 안 몰림: 투자 심리 온도 {c['t']}도로, 사람이 지나치게 몰린 상태는 아니에요.")
+    if (c.get("fr5") or 0) >= 0.3:
+        hold.append(f"외국인 지분 늘어남: 외국인 보유율이 닷새 새 {c['fr5']:+.1f}%p 늘어 {c['fr']:.1f}%예요.")
+    hold = hold[:3]
     if "stop" in kinds:
         lead = "지금 팔면 손실이 더 커지는 걸 막을 수 있어요."
         word = "손절 검토"
@@ -3048,11 +3459,17 @@ class Radar:
         self.dash = dashboard_url(repo)
         kkey = os.environ.get("KAKAO_REST_KEY", "").strip()
         self.kakao = Kakao(kkey, os.environ.get("KAKAO_CLIENT_SECRET", "").strip()) if (kkey and not args.dry_run) else None
-        self.next = {"dart": 0.0, "g2b": 0.0, "cfg": 0.0, "market": 0.0, "disc": 0.0, "dall": 0.0, "cn": 0.0}
+        self.next = {"dart": 0.0, "g2b": 0.0, "cfg": 0.0, "market": 0.0, "disc": 0.0, "dall": 0.0, "cn": 0.0, "fin": time.time() + 90}
         self.kr_names = None          # 국내 상장사 이름표 {at, names}
         self.kr_names_fail = 0.0
         self.name_idx = None
         self.name_idx_key = None
+        self.fin = load_json(FIN_PATH, {}) or {}     # 재무 요약 {kr: {코드: 22칸}, us: {티커: 22칸}, raw: {...}, meta: {...}}
+        self.fin_tried = {}           # 이번에 켠 뒤로 물어본 회사 (보고서별)
+        self.fin_us = None            # 미국 표를 받는 중이면 {jobs, got, tick, ...}
+        self.fin_dirty = not args.dry_run and bool(self.fin.get("kr") or self.fin.get("us"))
+        self.fin_fail = {"kr": 0.0, "us": 0.0}
+        self.last_fin_upload = 0.0
         self.mcache = load_json(MARKET_CACHE_PATH, {}) or {}
         self.saved_mcache_text = None
         self.market_text = None
@@ -3172,12 +3589,12 @@ class Radar:
         data = self.kr_names
         if data is None:
             data = self.kr_names = load_json(KR_NAMES_PATH, {}) or {}
-        if ts - data.get("at", 0) > 7 * 86400 and self.dart_key and ts - self.kr_names_fail > 6 * 3600:
+        if (ts - data.get("at", 0) > 7 * 86400 or not data.get("corps")) and self.dart_key and ts - self.kr_names_fail > 6 * 3600:
             try:
-                names = kr_names_from_corpcode(http_get(DART_CORP_URL, {"crtfc_key": self.dart_key}, timeout=120, raw=True))
+                names, corps = kr_names_from_corpcode(http_get(DART_CORP_URL, {"crtfc_key": self.dart_key}, timeout=120, raw=True))
                 if len(names) < 1000:
                     raise RuntimeError(f"상장사가 {len(names)}개뿐이에요")
-                data = self.kr_names = {"at": int(ts), "names": names}
+                data = self.kr_names = {"at": int(ts), "names": names, "corps": corps}
                 if not self.args.dry_run:
                     save_text(KR_NAMES_PATH, json.dumps(data, ensure_ascii=False, separators=(",", ":")))
                 log(f"국내 상장사 이름표 갱신: {len(names)}개")
@@ -3482,7 +3899,7 @@ class Radar:
                         cache["hfail"]["i:" + key] = ts
                     time.sleep(0.2)
             h = cache["h"].get(key)
-            if (h and ts - h.get("at", 0) < 6 * 3600) or ts - cache["hfail"].get(key, 0) < 1800 or key not in cache["q"]:
+            if (h and "v" in h and ts - h.get("at", 0) < 6 * 3600) or ts - cache["hfail"].get(key, 0) < 1800 or key not in cache["q"]:
                 continue
             tgt = {"kind": kind, "code": c["code"]}
             if kind == "us_stock":
@@ -3501,6 +3918,120 @@ class Radar:
             if key not in mine:
                 for part in ("q", "h", "i", "ifetch"):
                     cache.get(part, {}).pop(key, None)
+
+    # --- 재무제표: 한 번에 한 묶음씩만 받아 시세·공시 확인을 막지 않아요
+    def fin_on(self):
+        return bool(self.mcfg.get("enabled", True) and self.mcfg.get("financials", True) and not self.args.dry_run)
+
+    def fin_tick(self, ts):
+        if not self.fin_on() or ts < self.next["fin"]:
+            return
+        more = False
+        for part, fn in (("kr", self.fin_kr_step), ("us", self.fin_us_step)):
+            if ts < self.fin_fail[part]:
+                continue
+            try:
+                got = fn(ts)
+            except Exception as e:  # noqa: BLE001 - 재무를 못 받아도 나머지는 그대로
+                self.fin_fail[part] = ts + 6 * 3600
+                self.fin_us = None if part == "us" else self.fin_us
+                self.fin.setdefault("meta", {})[part + "_err"] = _trim(str(e), 160)
+                log(f"재무 자료 못 받음 ({'국내 DART' if part == 'kr' else '미국 SEC'}, 6시간 뒤 다시): {_trim(str(e), 160)}")
+                continue
+            if got:
+                more = True
+                break
+        self.next["fin"] = time.time() + (15 if more else 3 * 3600)
+
+    def fin_save(self):
+        self.fin_dirty = True
+        save_text(FIN_PATH, json.dumps(self.fin, ensure_ascii=False, separators=(",", ":")))
+
+    def fin_kr_step(self, ts):
+        """국내 상장사 60곳의 주요 계정 (연결 우선). 보는 종목·발굴 후보부터. 할 일이 남아 있으면 True"""
+        corps = (self.kr_names or {}).get("corps") or {}
+        if not self.dart_key or not corps:
+            return False
+        year, q = fin_reports(datetime.fromtimestamp(ts, KST).date())
+        raw = self.fin.setdefault("raw", {})
+        first = [k.split(":")[1] for k in self.mcache.get("q", {}) if k.startswith("kr_stock:")]
+        order = [c for c in dict.fromkeys(first + sorted(corps)) if corps.get(c) and c.endswith("0")]
+        reports = [("a", year, "11011")] + ([("q", q[0], q[1])] if q else [])
+        for slot, y, code in reports:
+            tag = f"{y}:{code}"
+            tried = self.fin_tried.setdefault(tag, {})
+            need = [c for c in order if ((raw.get(c) or {}).get(slot) or [None])[0] != tag and ts - tried.get(c, 0) > 3 * 86400][:60]
+            if not need:
+                continue
+            obj = json.loads(http_get(DART_FIN_URL, {"crtfc_key": self.dart_key, "corp_code": ",".join(corps[c] for c in need),
+                                                     "bsns_year": y, "reprt_code": code}, timeout=60))
+            if obj.get("status") not in ("000", "013"):
+                raise RuntimeError(f"DART {obj.get('status')} {obj.get('message')}")
+            got = parse_dart_fin(obj.get("list"))
+            for c in need:
+                tried[c] = ts
+                if got.get(c):
+                    raw.setdefault(c, {})[slot] = [tag, got[c]]
+                r = raw.get(c)
+                if r:
+                    a, qq = r.get("a"), r.get("q")
+                    if qq and (not q or int(qq[0][:4]) <= (int(a[0][:4]) if a else 0)):
+                        qq = None                # 사업보고서보다 오래된 분기 자료는 쓰지 않아요
+                    row = fin_row(a and a[1], int(a[0][:4]) if a else year, qq and qq[1],
+                                  int(qq[0][:4]) * 10 + {"11013": 1, "11012": 2, "11014": 3}[qq[0][5:]] if qq else 0)
+                    if row:
+                        self.fin.setdefault("kr", {})[c] = row
+            m = self.fin.setdefault("meta", {})
+            m.pop("kr_err", None)
+            m.update(kr_at=int(ts), kr_n=len(self.fin.get("kr") or {}))
+            self.fin_save()
+            return True
+        return False
+
+    def fin_us_step(self, ts):
+        """미국 상장사: SEC 가 항목별로 모아 둔 표를 한 장씩 받아 합쳐요 (일주일에 한 번)"""
+        m = self.fin.setdefault("meta", {})
+        if self.fin_us is None:
+            if ts - m.get("us_at", 0) < 7 * 86400:
+                return False
+            repo = self.gh.repo if self.gh else ""
+            who = f"https://github.com/{repo} {repo.split('/')[0]}@users.noreply.github.com" if repo else "personal use"
+            obj = sec_get(SEC_TICKERS, who)
+            f = [str(x) for x in obj.get("fields") or []]
+            ic, it, ix = f.index("cik"), f.index("ticker"), f.index("exchange")
+            tick = {str(r[it]).upper(): int(r[ic]) for r in obj.get("data") or [] if r[ix] in ("Nasdaq", "NYSE", "CBOE") and r[it]}
+            if len(tick) < 1000:
+                raise RuntimeError(f"미국 상장사 목록이 {len(tick)}개뿐이에요")
+            jobs, year, qy, qn, inst = sec_plan(datetime.fromtimestamp(ts, KST).date())
+            self.fin_us = {"jobs": jobs, "got": {}, "tick": tick, "ciks": set(tick.values()), "key": (year, qy, qn, inst), "who": who}
+            return True
+        w = self.fin_us
+        if w["jobs"]:
+            tag, per = w["jobs"][0]
+            try:
+                obj = sec_get(SEC_FRAME.format(tag=tag, per=per), w["who"])
+            except urllib.error.HTTPError as e:
+                if e.code != 404:
+                    raise
+                obj = {}                         # 그 기간의 표가 아직 없음
+            w["jobs"].pop(0)
+            w["got"][(tag, per)] = {d["cik"]: d["val"] for d in obj.get("data") or [] if d.get("cik") in w["ciks"] and d.get("val") is not None}
+            return True
+        rows = sec_rows(w["tick"], w["got"], *w["key"])
+        self.fin_us = None
+        if len(rows) < 500:
+            raise RuntimeError(f"미국 재무가 {len(rows)}개뿐이에요")
+        self.fin["us"] = rows
+        m.pop("us_err", None)
+        m.update(us_at=int(ts), us_n=len(rows))
+        log(f"미국 재무 요약 갱신: {len(rows)}개")
+        self.fin_save()
+        return True
+
+    def fin_public(self):
+        f = self.fin
+        return json.dumps({"at": int(time.time()), "meta": f.get("meta") or {}, "kr": f.get("kr") or {}, "us": f.get("us") or {}},
+                          ensure_ascii=False, separators=(",", ":"))
 
     # --- 보유 종목 정리 검토
     def reviews(self, stk_entries, cache, ctx):
@@ -3852,7 +4383,7 @@ class Radar:
             for t in targets:
                 key = t["kind"] + ":" + t["code"]
                 h = cache["h"].get(key)
-                if (h and ts - h.get("at", 0) < hist_s) or ts - cache["hfail"].get(key, 0) < 1800:
+                if (h and "v" in h and ts - h.get("at", 0) < hist_s) or ts - cache["hfail"].get(key, 0) < 1800:
                     continue
                 if t["kind"] == "us_stock":
                     rc = qcode(t)
@@ -3938,7 +4469,7 @@ class Radar:
         stamps = [q.get("at", 0) for q in cache["q"].values()]
         idx_entries = [market_entry(x, cache, ts) for x in targets if x["kind"] not in ("kr_stock", "us_stock")]
         dart_items = (load_json(DATA_PATH, {}) or {}).get("dart", [])
-        ctx = outlook_ctx(idx_entries, news, dart_items)
+        ctx = outlook_ctx(idx_entries, news, dart_items, self.fin)
         stk_entries = [market_entry(x, cache, ts, ctx) for x in targets if x["kind"] in ("kr_stock", "us_stock")]
         comps = {c["stock_code"]: c for c in self.cfg.get("dart", {}).get("companies", [])}
         for e in stk_entries:
@@ -3962,7 +4493,8 @@ class Radar:
                    "source": "네이버 증권",
                    "news": {code: items for code, items in news.items()
                             if any(t["code"] == code and t.get("type") in ntypes for t in targets)},
-                   "indices": idx_entries, "stocks": stk_entries, "now": now_obj,
+                   "indices": idx_entries, "stocks": stk_entries, "now": now_obj, "bot": VERSION,
+                   "fin_meta": self.fin.get("meta") or {},
                    "outlook_stats": track_outlooks(cache, stk_entries, targets, ts)}
         self.market_text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))  # 자주 올리니 공백 없이
 
@@ -4155,6 +4687,7 @@ class Radar:
 
         # 6) GitHub 업로드
         self.upload(ts, t, data_text)
+        self.fin_tick(ts)
 
         # 7) 디스코드 전송 (실패하면 다음 회차에 다시)
         self.flush()
@@ -4201,6 +4734,14 @@ class Radar:
                 log(f"시세 업로드 오류 (5분 뒤 다시 시도): {e}")
                 self.market_upload_err = _trim(str(e), 200)
             self.last_market_upload = ts if not self.market_upload_err else ts + 180
+        # 재무 요약: 바뀌었을 때만, 모으는 동안엔 20분에 한 번
+        if self.fin_dirty and self.fin_on() and ts >= self.upload_backoff_until and ts - self.last_fin_upload >= 1200:
+            self.last_fin_upload = ts
+            try:
+                self.gh.publish_branch(FIN_BRANCH, {FIN_FILE: self.fin_public()}, f"재무 요약 {t:%m-%d %H:%M}")
+                self.fin_dirty = False
+            except Exception as e:  # noqa: BLE001
+                log(f"재무 요약 업로드 오류 (20분 뒤 다시): {e}")
 
     def enqueue(self, embeds):
         self.state["pending"] = (self.state.get("pending", []) + embeds)[-PENDING_MAX:]
@@ -4299,6 +4840,8 @@ class Radar:
                     nxt = min(nxt, self.next["dall"])
                 if self.china_on():
                     nxt = min(nxt, self.next["cn"])
+        if self.fin_on():
+            nxt = min(nxt, self.next["fin"])
         if self.gh:
             up = self.last_alive_upload + self.sched["alive_minutes"] * 60
             if self.saved_data_text != self.uploaded_data_text:

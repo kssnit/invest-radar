@@ -7,3 +7,4 @@ state/market_cache.json
 __pycache__/
 *.tmp
 state/kr_names.json
+state/fin.json
