@@ -2047,7 +2047,7 @@
   function toHit(x) {
     var mkt = FIND_NAT[x.nationCode], code = mkt === "kr" ? x.code : x.reutersCode;
     if (!mkt || !code) return null;
-    return { code: String(code), tick: String(x.code || ""), full: String(x.name), name: String(x.name).replace(/\s*\([^)]*\)\s*$/, "").trim() || String(x.name), mkt: mkt, et: x.stockEndType || "stock", ex: x.typeName || "" };
+    return { code: String(code), tick: String(x.code || ""), full: String(x.name), name: /\(CNY\)/.test(x.name) ? String(x.name) : String(x.name).replace(/\s*\([^)]*\)\s*$/, "").trim() || String(x.name), mkt: mkt, et: x.stockEndType || "stock", ex: x.typeName || "" };
   }
   function mergeHits(lists, q) {   // 정확히 같은 이름 → 네이버가 준 순서, 회사 주식 먼저 · ETF·ETN 은 뒤로
     var seen = {}, out = [], other = {};
@@ -2215,7 +2215,7 @@
     "012450": ["한화에어로"], "079550": ["LIG넥스원", "LIG D&A"], "047810": ["KAI", "한국항공우주"], "036570": ["엔씨소프트", "엔씨"], "005490": ["포스코홀딩스", "POSCO홀딩스"], "017670": ["SKT"], "GOOGL.O": ["구글"], "GOOG.O": ["구글"], "META.O": ["페이스북"] };
   function escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
   function aliasesOf(h) {
-    var full = h.full || h.name, inner = (full.match(/\(([^)]+)\)/) || [])[1], base = h.name.replace(/\s*(ADR|GDR|Class [A-Z]|보통주)\s*$/i, "").replace(/([가-힣A-Za-z])\d?우B?$/, "$1").trim();
+    var full = h.full || h.name, inner = (full.match(/\(([^)]+)\)/) || [])[1], base = h.name.replace(/\s*(ADR|GDR|Class [A-Z]|보통주|\(CNY\))\s*$/i, "").replace(/([가-힣A-Za-z])\d?우B?$/, "$1").trim();
     var out = [h.name, base, inner && inner !== "CNY" ? inner : ""].concat(ALIAS[h.code] || []);
     if (h.mkt === "us" && /^[A-Z]{2,5}$/.test(h.tick)) out.push(h.tick);
     return out.filter(function (x, i) { return x && x.replace(/\s/g, "").length >= 2 && out.indexOf(x) === i; });
@@ -2403,7 +2403,7 @@
     while (SRCH_E.length > 40) { var x = SRCH_E.shift(); if (x.symbol === ui.sel) SRCH_E.push(x); }   // 열어 둔 종목은 남겨요
   }
   function makeCard(h, e, stories, extra) {
-    var lever = /레버리지|인버스|2X|3X|곱버스|Ultra|Bull 3|Bear 3/i.test(h.full || h.name), v = verdictOf(e, stories, { halt: extra.halt, days: extra.days, lever: lever }), top = v.top;
+    var lever = h.et !== "stock" && /레버리지|인버스|곱버스|[1-3](\.\d+)?X\b|Leverage|Ultra|Inverse|\bBear\b|\bBull\b/i.test(h.full || h.name), v = verdictOf(e, stories, { halt: extra.halt, days: extra.days, lever: lever }), top = v.top;
     return Object.assign(v, { code: e.code, name: e.name, mkt: h.mkt, kind: e.kind, currency: e.currency, price: e.price, pct: e.pct, et: h.et, held: !!extra.held, _find: true, at: Date.now(),
       title: top ? top.title : "", url: top ? top.url : "", source: top ? (top.dart ? "DART 공시" : top.source) : "", n: top ? top.n : 0, spark: (e.dv || []).slice(-40), _news: extra.news || null, _dart: extra.dart || null });
   }
@@ -2445,7 +2445,7 @@
           var a = at[k], q = r[0][h.code], e = buildEntry(h, q, r[1][a]);
           if (!e) { FIND.cards[h.code] = { name: h.name, fail: true, at: Date.now() }; return; }
           var news = newsList(r[1][a + 1], h), sc = readNews(news, h), d = h.mkt === "kr" && h.et === "stock" ? readDart(r[1][a + 2], h) : { all: [], scored: [] }, st = d.scored.concat(sc);
-          e.outlook = outlookOf(e, e._cl || [], st, /인버스|곱버스|Bear/i.test(h.full || h.name));
+          e.outlook = outlookOf(e, e._cl || [], st, h.et !== "stock" && /인버스|곱버스|Inverse|\bBear\b|\bShort\b/i.test(h.full || h.name));
           putSrch(e);
           FIND.cards[h.code] = makeCard(h, e, st, { halt: q && q.halt, days: (e._cl || []).length, news: news, dart: d.all,
             held: watch().some(function (w) { return w.stock_code === h.code && w.held !== false; }) });
