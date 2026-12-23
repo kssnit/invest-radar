@@ -41,7 +41,7 @@ try:
 except ImportError:  # 윈도우
     fcntl = None
 
-VERSION = "2.14.0-phone"
+VERSION = "2.15.0-phone"
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -380,7 +380,24 @@ class GitHub:
 
 
 # ---------------------------------------------------------------- DART
+# 공급계약 '해지'는 악재, 거래정지 '해제'·결정 '철회'는 악재·호재로 보지 않아요
+_DART_CANCEL = re.compile(r"(단일판매|공급계약|기술이전|라이선스).{0,8}해지")
+_DART_UNDO = re.compile(r"해제|취소|철회|신탁계약\s*해지")
+
+
+def dart_special(name):
+    """제목 뒤에 붙은 말로 뜻이 뒤집히는 공시 → 'danger' / 'info' / None(평소 기준대로)"""
+    if _DART_CANCEL.search(name):
+        return "danger"
+    if _DART_UNDO.search(name) and "취소소송" not in name and "상장폐지" not in name:
+        return "info"
+    return None
+
+
 def classify_report(name, dcfg):
+    sp = dart_special(name)
+    if sp:
+        return sp
     for kw in dcfg.get("danger_keywords", []):
         if kw in name:
             return "danger"
@@ -474,6 +491,9 @@ DART_ALL_STRONG_BAD = ["유상증자", "전환사채", "신주인수권부사채
 
 def dart_all_level(name, dcfg):
     """시장 전체 공시 제목 → (danger/good/info, 강한가)"""
+    sp = dart_special(name)
+    if sp:
+        return sp, sp == "danger"
     if any(k in name for k in DART_ALL_STRONG_BAD):
         return "danger", True
     if any(k in name for k in DART_ALL_STRONG_GOOD):
