@@ -2781,11 +2781,11 @@ _FIN_ACC = {"매출액": "rev", "영업이익": "op", "당기순이익": "ni", "
             "유동자산": "ca", "영업수익": "rev", "수익(매출액)": "rev"}
 
 
-def parse_dart_fin(rows):
+def parse_dart_fin(rows, by_corp=None):
     """다중회사 주요계정 응답 list → {종목코드: {계정: [당기, 전기, 전전기, 당기누적, 전기누적]}} (연결이 있으면 연결, 없으면 개별)"""
     got = {}
     for x in rows or []:
-        code = str(x.get("stock_code") or "").strip()
+        code = str(x.get("stock_code") or "").strip() or (by_corp or {}).get(str(x.get("corp_code") or ""), "")
         nm = re.sub(r"\s+", "", str(x.get("account_nm") or ""))
         k = _FIN_ACC.get(nm) or _FIN_ACC.get(re.sub(r"\(손실\)|\(순손실\)", "", nm))
         if len(code) != 6 or not k or (x.get("currency") or "KRW") != "KRW":
@@ -3967,7 +3967,9 @@ class Radar:
                                                      "bsns_year": y, "reprt_code": code}, timeout=60))
             if obj.get("status") not in ("000", "013"):
                 raise RuntimeError(f"DART {obj.get('status')} {obj.get('message')}")
-            got = parse_dart_fin(obj.get("list"))
+            got = parse_dart_fin(obj.get("list"), {corps[c]: c for c in need})
+            if len(obj.get("list") or []) > 50 and not got:
+                raise RuntimeError("DART 재무 응답 모양이 예상과 달라요: " + ", ".join(sorted((obj["list"][0] or {}).keys()))[:100])
             for c in need:
                 tried[c] = ts
                 if got.get(c):
