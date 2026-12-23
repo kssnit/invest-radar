@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-23T15:59:16+09:00",
+ "saved_at": "2026-12-23T16:05:26+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -24,6 +24,18 @@
   }
  },
  "dart": [
+  {
+   "id": "20261223800545",
+   "corp": "한화시스템",
+   "stock_code": "272210",
+   "title": "[기재정정]타법인주식및출자증권처분결정(종속회사의주요경영사항)",
+   "date": "2026-12-23",
+   "filer": "한화시스템",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261223800545",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-23T16:05:26+09:00"
+  },
   {
    "id": "20261223800392",
    "corp": "LIG D&A",
@@ -59,6 +71,18 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-12-23T09:33:41+09:00"
+  },
+  {
+   "id": "20261223000545",
+   "corp": "한화에어로스페이스",
+   "stock_code": "012450",
+   "title": "동일인등출자계열회사와의상품ㆍ용역거래",
+   "date": "2026-12-23",
+   "filer": "한화에어로스페이스",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261223000545",
+   "level": "info",
+   "held": false,
+   "first_seen": "2026-12-23T16:05:26+09:00"
   },
   {
    "id": "20261223000523",
@@ -2399,30 +2423,6 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-11-27T15:55:45+09:00"
-  },
-  {
-   "id": "20261127001554",
-   "corp": "대한항공",
-   "stock_code": "003490",
-   "title": "대규모기업집단현황공시[분기별공시(개별회사용)]",
-   "date": "2026-11-27",
-   "filer": "대한항공",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261127001554",
-   "level": "info",
-   "held": true,
-   "first_seen": "2026-11-27T15:52:45+09:00"
-  },
-  {
-   "id": "20261127001321",
-   "corp": "카카오",
-   "stock_code": "035720",
-   "title": "자기주식취득결과보고서",
-   "date": "2026-11-27",
-   "filer": "카카오",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261127001321",
-   "level": "good",
-   "held": true,
-   "first_seen": "2026-11-27T15:05:45+09:00"
   }
  ],
  "g2b": [
