@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-23T15:34:14+09:00",
+ "saved_at": "2026-12-23T15:37:14+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -59,6 +59,18 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-12-23T09:33:41+09:00"
+  },
+  {
+   "id": "20261223000476",
+   "corp": "한화솔루션",
+   "stock_code": "009830",
+   "title": "동일인등출자계열회사와의상품ㆍ용역거래",
+   "date": "2026-12-23",
+   "filer": "한화솔루션",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261223000476",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-23T15:37:14+09:00"
   },
   {
    "id": "20261223000337",
@@ -2411,18 +2423,6 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-11-27T14:47:45+09:00"
-  },
-  {
-   "id": "20261127000959",
-   "corp": "삼성전자",
-   "stock_code": "005930",
-   "title": "임원ㆍ주요주주특정증권등소유상황보고서",
-   "date": "2026-11-27",
-   "filer": "김현진",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261127000959",
-   "level": "info",
-   "held": true,
-   "first_seen": "2026-11-27T13:57:44+09:00"
   }
  ],
  "g2b": [
