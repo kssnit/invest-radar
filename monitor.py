@@ -29,6 +29,7 @@ import re
 import os
 import signal
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -42,7 +43,7 @@ try:
 except ImportError:  # 윈도우
     fcntl = None
 
-VERSION = "2.16.0-phone"
+VERSION = "2.17.0-phone"
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -497,6 +498,8 @@ def dart_all_level(name, dcfg):
     sp = dart_special(name)
     if sp:
         return sp, sp == "danger"
+    if re.search(r"만기\s?전\s?(사채)?\s?취득|자기\s?(전환|교환|신주인수권부)?사채|사채.{0,24}소각", name):
+        return "info", False                     # 회사가 자기 사채를 되사거나 없애는 것: 새로 찍는 게 아니에요
     if any(k in name for k in DART_ALL_STRONG_BAD):
         return "danger", True
     if any(k in name for k in DART_ALL_STRONG_GOOD):
@@ -587,47 +590,87 @@ def _parse_corp(info):
     return name + (f" ({', '.join(extra)})" if extra else "")
 
 
-def fetch_g2b(cfg, key):
+def g2b_error(e):
+    """나라장터 오류를 쉬운 말로"""
+    t = str(e)
+    if isinstance(e, TimeoutError) or "timed out" in t:
+        return "공공데이터포털 서버의 응답이 늦어요"
+    if isinstance(e, urllib.error.HTTPError):
+        return f"공공데이터포털 서버 오류예요 (HTTP {e.code})" if e.code >= 500 else f"공공데이터포털이 요청을 거절했어요 (HTTP {e.code})"
+    if isinstance(e, (urllib.error.URLError, ConnectionError)):
+        return "공공데이터포털에 연결하지 못했어요"
+    return _trim(t, 200)
+
+
+def _g2b_match(items, kind, company_kw, title_kw):
+    found = []
+    for it in items:
+        title = str(it.get("bidNtceNm") or "")
+        blob = " ".join(str(v) for v in it.values() if isinstance(v, (str, int, float)))
+        hits = [k for k in company_kw if k and k in blob]
+        plain = re.sub(r"소방|국방", "□□", title).lower()       # '소방공사' 가 '방공' 으로 잡히지 않게
+        hits += [k for k in title_kw if k and (k.lower() in plain or (len(k) > 2 and k.lower() in title.lower()))]
+        if not hits:
+            continue
+        uid = "-".join(str(it.get(k) or "") for k in ("bidNtceNo", "bidNtceOrd", "bidClsfcNo", "rbidNo"))
+        found.append({
+            "id": uid, "kind": kind, "title": title,
+            "notice_no": f"{it.get('bidNtceNo', '')}-{it.get('bidNtceOrd', '')}".strip("-"),
+            "agency": it.get("dminsttNm") or it.get("ntceInsttNm") or "",
+            "opened_at": str(it.get("opengDt") or it.get("rlOpengDt") or ""),
+            "status": it.get("progrsDivCdNm") or "",
+            "participants": str(it.get("prtcptCnum") or ""),
+            "top": _parse_corp(it.get("opengCorpInfo")),
+            "matched": sorted(set(hits)),
+            "url": "https://www.g2b.go.kr",
+        })
+    return found
+
+
+def _g2b_span(op, key, div, bgn, end, until, depth=0):
+    """한 기간의 개찰결과. 응답이 늦으면 기간을 반으로 나눠 조금씩 다시 받아요 (최대 세 번 나눔)"""
+    out, page, rows = [], 1, 999 if depth == 0 else 300
+    try:
+        while True:
+            params = {"serviceKey": key, "pageNo": page, "numOfRows": rows, "type": "json", "inqryDiv": div,
+                      "inqryBgnDt": bgn.strftime("%Y%m%d%H%M"), "inqryEndDt": end.strftime("%Y%m%d%H%M")}
+            items, total = _g2b_items(http_get(f"{G2B_BASE}/{op}", params, timeout=40))
+            out += items
+            if page * rows >= total or not items:
+                return out
+            page += 1
+            time.sleep(0.3)
+    except (TimeoutError, urllib.error.URLError, ConnectionError) as e:
+        if isinstance(e, urllib.error.HTTPError) and e.code < 500:
+            raise
+        if depth >= 3 or time.time() > until:
+            raise
+        time.sleep(2 * (depth + 1))
+        if end - bgn <= timedelta(minutes=30):
+            return _g2b_span(op, key, div, bgn, end, until, depth + 1)
+        mid = bgn + (end - bgn) / 2
+        return (_g2b_span(op, key, div, bgn, mid, until, depth + 1)
+                + _g2b_span(op, key, div, mid, end, until, depth + 1))
+
+
+def fetch_g2b(cfg, key, hours=None):
+    """개찰결과에서 우리 회사·관심 낱말이 나오는 것 → (찾은 것, 실패한 업무 이유들). 업무(용역·물품)별로 따로 받아서 하나가 막혀도 나머지는 살려요."""
     gcfg = cfg.get("g2b", {})
     key = urllib.parse.unquote(key)  # Encoding/Decoding 키 둘 다 동작
     end = now()
-    bgn = end - timedelta(hours=float(gcfg.get("lookback_hours", 3)))
-    company_kw = gcfg.get("company_keywords", [])
-    title_kw = gcfg.get("title_keywords", [])
-    found = []
+    bgn = end - timedelta(hours=min(float(hours or gcfg.get("lookback_hours", 3)), 160))     # 한 번에 7일까지만 조회돼요
+    found, fails = [], []
     for op in gcfg.get("operations", ["getOpengResultListInfoServc", "getOpengResultListInfoThng"]):
         kind = next((v for k, v in G2B_KIND.items() if op.endswith(k)), "")
-        page = 1
-        while True:
-            params = {"serviceKey": key, "pageNo": page, "numOfRows": 999, "type": "json",
-                      "inqryDiv": str(gcfg.get("inqry_div", "2")),
-                      "inqryBgnDt": bgn.strftime("%Y%m%d%H%M"),
-                      "inqryEndDt": end.strftime("%Y%m%d%H%M")}
-            items, total = _g2b_items(http_get(f"{G2B_BASE}/{op}", params, timeout=60))
-            for it in items:
-                title = str(it.get("bidNtceNm") or "")
-                blob = " ".join(str(v) for v in it.values() if isinstance(v, (str, int, float)))
-                hits = [k for k in company_kw if k and k in blob]
-                hits += [k for k in title_kw if k and k.lower() in title.lower()]
-                if not hits:
-                    continue
-                uid = "-".join(str(it.get(k) or "") for k in ("bidNtceNo", "bidNtceOrd", "bidClsfcNo", "rbidNo"))
-                found.append({
-                    "id": uid, "kind": kind, "title": title,
-                    "notice_no": f"{it.get('bidNtceNo', '')}-{it.get('bidNtceOrd', '')}".strip("-"),
-                    "agency": it.get("dminsttNm") or it.get("ntceInsttNm") or "",
-                    "opened_at": str(it.get("opengDt") or it.get("rlOpengDt") or ""),
-                    "status": it.get("progrsDivCdNm") or "",
-                    "participants": str(it.get("prtcptCnum") or ""),
-                    "top": _parse_corp(it.get("opengCorpInfo")),
-                    "matched": sorted(set(hits)),
-                    "url": "https://www.g2b.go.kr",
-                })
-            if page * 999 >= total or not items:
-                break
-            page += 1
-            time.sleep(0.3)
-    return found
+        try:
+            items = _g2b_span(op, key, str(gcfg.get("inqry_div", "2")), bgn, end, time.time() + 150)
+        except Exception as e:  # noqa: BLE001
+            fails.append((kind, e))
+            continue
+        found += _g2b_match(items, kind, gcfg.get("company_keywords", []), gcfg.get("title_keywords", []))
+    if fails and len(fails) == len(gcfg.get("operations", [1, 2])):
+        raise fails[0][1]
+    return found, fails
 
 
 # ---------------------------------------------------------------- 일정
@@ -1664,24 +1707,24 @@ def sent_factors(c, kind, code, etf, pct):
 
     def add(tab, k, text):
         pts, t, ex, win = tab[k]
-        out.append((k, pts, t, f"{text} 과거 시험에서는 5일 뒤 시장보다 평균 {ex:+.1f}%, 시장을 이긴 경우 {win}%였어요."))
+        out.append((k, pts, t, f"{text} 과거 5일 뒤 시장보다 평균 {ex:+.1f}%, 이긴 경우 {win}%."))
     if not c or etf:
         return out
     t, turn = c.get("t"), c.get("turn")
     if kind == "kr_stock":
         if t is not None and t >= 70:
-            add(SENT_KR, "hot3" if t >= 90 else "hot2" if t >= 80 else "hot1", f"투자 심리 온도가 {t}도예요. 최근 상승과 거래량이 한꺼번에 몰렸어요.")
+            add(SENT_KR, "hot3" if t >= 90 else "hot2" if t >= 80 else "hot1", f"투자 심리 {t}°. 상승과 거래량이 한꺼번에 몰렸어요.")
         elif t is not None and t <= 10:
-            add(SENT_KR, "cold", f"투자 심리 온도가 {t}도로 바닥권이에요. 많이 빠지고 관심도 식었어요.")
+            add(SENT_KR, "cold", f"투자 심리 {t}°. 많이 빠지고 관심도 식었어요.")
         if turn is not None and turn >= 3:
             add(SENT_KR, "turn3" if turn >= 10 else "turn2" if turn >= 5 else "turn1",
-                f"최근 닷새 동안 하루 평균 전체 주식의 {turn:.1f}%가 거래됐어요. 짧게 사고파는 사람이 많다는 뜻이에요.")
+                f"닷새 동안 하루 평균 전체 주식의 {turn:.1f}%가 거래됐어요. 짧게 사고파는 사람이 많아요.")
         if pct is not None and pct >= 10 and (c.get("vr") or 0) >= 3:
-            add(SENT_KR, "surge", f"오늘 {pct:+.1f}%, 거래량은 평소의 {c['vr']:.1f}배예요.")
+            add(SENT_KR, "surge", f"오늘 {pct:+.1f}%, 거래량 평소의 {c['vr']:.1f}배예요.")
         elif c.get("brk") and (c.get("vr") or 0) >= 1.5:
-            add(SENT_KR, "brk", f"거래량이 평소의 {c['vr']:.1f}배로 늘며 20일 최고가를 넘었어요. 이때 따라 사면 불리한 경우가 많았어요.")
+            add(SENT_KR, "brk", f"거래량 {c['vr']:.1f}배로 20일 최고가를 넘었어요. 이때 따라 사면 불리했어요.")
         if c.get("ob") is not None and c["ob"] <= -0.35:
-            add(SENT_KR, "dist", "최근 20일 거래가 내린 날에 몰려 있어요. 팔 사람이 많이 판 모양이에요.")
+            add(SENT_KR, "dist", "20일 거래가 내린 날에 몰려 있어요. 팔 사람은 많이 판 모양이에요.")
     elif not is_cn(code) and "dis" in c and (c["dis"] <= -0.15 or c["p20"] <= -0.25):
         add(SENT_US, "deep", f"20일 평균보다 {c['dis'] * 100:+.0f}%, 한 달 전보다 {c['p20'] * 100:+.0f}%예요.")
     return out
@@ -1691,14 +1734,14 @@ def too_hot(e, sc):
     """따라 사기엔 이미 많이 몰린 상태인가 → 이유 문장 (아니면 None)"""
     pct, rsi, c = e.get("pct"), (e.get("ind") or {}).get("rsi"), e.get("ch") or {}
     if pct is not None and pct >= float(sc.get("chase_pct", 12)):
-        return f"오늘 이미 {pct:+.1f}% 올라 따라 사면(추격 매수) 되돌림에 물리기 쉬워요."
+        return f"급하게 오름: 오늘만 {pct:+.1f}%예요. 따라 사면 되돌림에 물리기 쉬워요."
     if e.get("kind") == "kr_stock" and e.get("type") != "etf":
         if (c.get("turn") or 0) >= 5:
             return "거래가 지나치게 몰려 있어요."
         if (c.get("t") or 0) >= 80:
             return "투자 심리가 과열이에요."
     if rsi is not None and rsi >= float(sc.get("chase_rsi", 75)):
-        return f"RSI가 {rsi:.0f}까지 올라 단기 과열 구간이에요."
+        return f"급하게 오름: RSI {rsi:.0f}로 단기 과열 구간이에요."
     return None
 
 
@@ -1716,11 +1759,12 @@ def outlook(e, closes, kind, ctx):
         add(pts, t, why)
         ids.append(k)
     since = time.time() - 48 * 3600
-    nws = [x for x in ctx.get("news", {}).get(code, []) if (x.get("time") or 0) >= since]
-    good = sum(1 for x in nws if x.get("level") == "good")
-    bad = sum(1 for x in nws if x.get("level") == "danger")
+    nws = [ev_settle(x.get("title"), x.get("level"), False) for x in ctx.get("news", {}).get(code, []) if (x.get("time") or 0) >= since]
+    nws = [x for x in nws if x[0] != "D"]
+    good = sum(1 for x in nws if x[1] == "good")
+    bad = sum(1 for x in nws if x[1] == "danger")
     if good != bad:
-        add(_clip((good - bad) * 6, -18, 18), "뉴스 분위기", f"최근 이틀 뉴스 {len(nws)}건 중 호재 {good}건 · 주의 {bad}건이에요.")
+        add(_clip((good - bad) * 6, -18, 18), "뉴스 분위기", f"최근 이틀 사건 보도 {len(nws)}건 중 호재 {good} · 주의 {bad}건이에요 (시세만 옮긴 기사는 뺐어요).")
     dz = [x for x in ctx.get("dart", {}).get(code, []) if x.get("level") == "danger"]
     gd = [x for x in ctx.get("dart", {}).get(code, []) if x.get("level") == "good"]
     if dz:
@@ -1860,6 +1904,12 @@ def market_entry(tgt, cache, ts, ctx=None):
     for k in ("price", "prev", "chg", "high", "low"):
         e[k] = r(q.get(k))
     e["st"] = q.get("status", "")
+    if e.get("pct") is None and tgt["kind"] == "marketindex" and h:
+        ds, cl = merged_closes(h, dict(q, kind=tgt["kind"], code=tgt["code"]))
+        gap = (datetime.strptime(str(ds[-1]), "%Y%m%d") - datetime.strptime(str(ds[-2]), "%Y%m%d")).days if len(cl) >= 2 else 99
+        if gap <= 4 and cl[-2] and e.get("price") is not None:      # 직전 종가가 며칠 묵었으면 '오늘 등락'이라고 하지 않아요
+            e["prev"], e["chg"] = cl[-2], round(e["price"] - cl[-2], 4)
+            e["pct"] = round((e["price"] / cl[-2] - 1) * 100, 2)
     if q.get("mcap") and tgt["kind"] in ("kr_stock", "us_stock"):
         e["mc"] = q["mcap"]
     if ctx is not None and e.get("type") != "etf":
@@ -1894,6 +1944,7 @@ def market_entry(tgt, cache, ts, ctx=None):
             e["ch"] = chart_read(h, q, tgt["kind"], tgt["code"])
             e["outlook"] = outlook(e, closes, tgt["kind"], ctx)
             e["ch"] = {k: (v if isinstance(v, (bool, int)) else round(v, 4)) for k, v in e["ch"].items() if v is not None}
+            e["lv"] = price_levels(h, closes)
         cut = max(0, len(days) - 63)
         sel = list(range(0, cut, 3)) + list(range(cut, len(days)))
         if sel:
@@ -2317,12 +2368,15 @@ def score_stories(stories, index, mk, ts, exclude=()):
             strong = [x for x in lvs if x[1]]
             pick = max(set(strong or lvs), key=(strong or lvs).count)
             pts = DISC_POINTS.get(pick, 0.4)
-            show = head if mm["head"] else mm["its"][0]
+            cand = ([head] if mm["head"] else []) + [x for x in mm["its"] if x is not head]
+            show = min(cand, key=lambda x: ev_grade(x.get("title"), st.get("dart")))     # 묶음 안에서 사건이 적힌 제목을 앞에
+            gr, lv0, sg0, k = ev_settle(show.get("title"), pick[0], pick[1], st.get("dart"))
+            pick, pts = (lv0, sg0), DISC_POINTS.get((lv0, sg0), 0.4) * k
             o = out.setdefault(code, {"code": code, "name": mm["name"], "mkt": mm["mkt"], "score": 0.0, "stories": []})
             o["score"] += pts * buzz * share * rec
             o["stories"].append({"title": show["title"], "url": show.get("url", ""), "source": show.get("source", ""),
                                  "time": show.get("time"), "n": nsrc, "level": pick[0], "strong": pick[1],
-                                 "dart": bool(st.get("dart")), "pts": round(pts * buzz * share * rec, 2)})
+                                 "dart": bool(st.get("dart")), "gr": gr, "pts": round(pts * buzz * share * rec, 2)})
     for o in out.values():
         o["score"] = round(o["score"], 2)
         o["stories"].sort(key=lambda x: -abs(x["pts"]))
@@ -2851,7 +2905,7 @@ SEC_REV = ("Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax")
 
 def sec_get(url, contact):
     """SEC 는 누가 받는지 밝히라고 해요 (User-Agent). 압축으로 받아 데이터를 아껴요."""
-    rq = urllib.request.Request(url, headers={"User-Agent": f"invest-radar {contact}", "Accept-Encoding": "gzip"})
+    rq = urllib.request.Request(url, headers={"User-Agent": f"InvestRadar {contact}", "Accept-Encoding": "gzip, deflate"})
     with urllib.request.urlopen(rq, timeout=60) as r:
         body = r.read()
         if (r.headers.get("Content-Encoding") or "").lower() == "gzip" or body[:2] == b"\x1f\x8b":
@@ -2904,24 +2958,185 @@ def sec_rows(tick, got, year, qy, qn, inst):
     return out
 
 
+# ---------------------------------------------------------------- 근거 확인: 이 소식이 '사건'인가, 그냥 '주가가 움직였다'는 기사인가
+# A 공시로 확인 · B 사건이 적힌 보도(계약·실적·소송…) · C 이유만 짧게 적힌 시세 기사("기대에 급등") · D 시세만("7% 상승 마감")
+# D 는 가격을 다시 말한 것뿐이라 근거로 치지 않고, C 는 절반만 쳐요. 대시보드(evGrade)도 같은 기준이에요.
+EV_WORDS = [
+    (r"(계약|수주|공급)[^,…]{0,12}(해지|취소|철회|무산|파기)", "계약 해지"), (r"유상증자[^,…]{0,8}(철회|취소)", "유상증자 철회"), (r"승소|무혐의|기각", "소송 해소"),
+    (r"규제[^,…]{0,8}(완화|해제|철폐)", "규제 완화"), (r"적자[^,…]{0,8}(축소|탈출)", "적자 축소"),
+    (r"유상증자", "유상증자"), (r"전환사채|신주인수권부사채|교환사채", "사채 발행"), (r"횡령|배임|압수수색", "횡령·수사"),
+    (r"상장폐지|관리종목|거래정지|매매거래정지", "거래정지·상폐"), (r"리콜", "리콜"), (r"과징금|벌금|제재|영업정지", "제재"), (r"소송|피소", "소송"),
+    (r"적자 ?전환|어닝 ?쇼크", "실적 악화"), (r"목표(주)?가[^,…·]{0,14}(하향|↓|내려|낮춰)", "목표가 하향"), (r"감원|해고", "감원"),
+    (r"주식소각|자사주 ?소각|자기주식 ?소각", "자사주 소각"), (r"자기주식 ?취득|자사주", "자사주 매입"), (r"무상증자", "무상증자"),
+    (r"단일판매|공급(?!망|과잉|부족)|계약", "공급계약"), (r"수주|우선협상", "수주"), (r"목표(주)?가[^,…·]{0,14}(상향|↑|올려|높여)", "목표가 상향"),
+    (r"목표(주)?가", "목표가 제시"), (r"흑자 ?전환", "흑자 전환"), (r"적자", "적자"), (r"실적|서프라이즈|영업이익|매출|순이익|흥행 ?수익", "실적"),
+    (r"인수|합병|M&A|공개매수|매각|지분", "지분·인수"), (r"승인|허가|임상|품목", "승인·임상"), (r"배당", "배당"), (r"분할", "회사 분할"),
+    (r"기술이전|기술수출|특허|양산|개발|출시|준공|증설|공장", "사업 진척"), (r"편입|신용등급", "편입·등급"), (r"투자 ?(확대|유치|결정|계획|집행)", "투자"),
+    (r"규제|수출통제|관세", "규제"), (r"사임|최대주주", "경영진·주주 변경")]
+_EV_RE = [(re.compile(a), b) for a, b in EV_WORDS]
+_EV_MOVE = re.compile(r"급등|상승|강세|상한가|신고가|최고가|반등|껑충|치솟|훨훨|오름|뛰어|뛰었|급락|하락|약세|하한가|신저가|폭락|내림|털썩|휘청|곤두박질|마감|특징주|VI ?발동|[↑↓]|上")
+_EV_CAUSE = re.compile(r"(소식|기대|기대감|수혜|호재|악재|우려|여파|전망|영향|효과)(에|로|으로|감에|감으로|까지|…|\.|,|\s|$)")
+_EV_AMT = re.compile(r"(\d[\d,.]*)\s*조\s*(?:(\d[\d,]*)\s*억)?\s*원?(?!\s*달러)|(\d[\d,.]*)\s*억\s*원?(?!\s*달러)")
+
+
+def ev_word(title):
+    """제목에 적힌 사건 이름 ('공급계약', '실적' …). 없으면 ''"""
+    return next((w for r, w in _EV_RE if r.search(title or "")), "")
+
+
+def ev_grade(title, dart=False):
+    if dart:
+        return "A"
+    t = title or ""
+    w = ev_word(t)
+    if w and not (w == "규제" and _EV_MOVE.search(t)):      # '규제에 희토류주 급등' 은 테마 기사라 사건으로 치지 않아요
+        return "B"
+    if w:
+        return "C"
+    if _EV_MOVE.search(t):
+        return "C" if _EV_CAUSE.search(t) else "D"
+    return "B"
+
+
+_EV_BAD = {"계약 해지", "유상증자", "사채 발행", "횡령·수사", "거래정지·상폐", "리콜", "제재", "소송", "실적 악화", "목표가 하향", "감원", "적자"}
+_EV_GOOD = {"유상증자 철회", "소송 해소", "규제 완화", "적자 축소", "자사주 소각", "자사주 매입", "무상증자", "공급계약", "수주", "목표가 상향", "흑자 전환"}
+
+
+def ev_settle(title, level, strong, dart=False):
+    """소식의 근거 등급을 매기고 무게를 정해요 → (등급, level, strong, 곱할 값).
+    시세만 옮긴 기사(D)와 좋고 나쁨이 엇갈리는 제목은 0점, 기대·테마 기사(C)는 절반"""
+    gr = ev_grade(title, dart)
+    if dart or level == "info":
+        return gr, level, strong and level != "info", 1.0
+    w = ev_word(title)
+    if gr == "D" or (level == "good" and w in _EV_BAD) or (level == "danger" and w in _EV_GOOD):
+        return gr, "info", False, 0.0
+    return (gr, level, False, 0.5) if gr == "C" else (gr, level, strong, 1.0)
+
+
+def ev_amount(title):
+    """제목에 적힌 금액(억 원). 달러 금액이나 없으면 None"""
+    m = _EV_AMT.search(title or "")
+    if not m:
+        return None
+
+    def f(x):
+        return float(x.replace(",", "")) if x else 0.0
+    try:
+        return f(m.group(1)) * 1e4 + f(m.group(2)) if m.group(1) else f(m.group(3))
+    except ValueError:
+        return None
+
+
+def deal_line(stories, e):
+    """공급계약·수주 금액이 지난해 매출의 몇 %인지 → (문장, 비율) 또는 None (국내, 재무 자료가 있을 때)"""
+    row = e.get("fin")
+    if e.get("currency") != "KRW" or not row or not row[1] or row[1] <= 0:
+        return None
+    for s in stories:
+        if s.get("level") == "good" and re.search(r"단일판매|공급(?!망|과잉|부족)|계약|수주", s.get("title") or ""):
+            a = ev_amount(s["title"])
+            if a and 1 <= a <= row[1] * 20:
+                r = a / row[1] * 100
+                size = "실적에 큰 계약이에요" if r >= 10 else "실적에 의미 있는 크기예요" if r >= 5 else "실적에 주는 영향은 작아요"
+                return f"계약 규모: {fin_money(a, False)}, {row[0]}년 매출의 {r:.1f}%로 {size}.", r
+    return None
+
+
+def fact_line(s):
+    """소식 하나 → '공급계약 공시: 제목' / '실적 보도 4곳: 제목'"""
+    n = s.get("n", 1)
+    lab = _fact_name(s) + (f" {n}곳" if n > 1 and not s.get("dart") else "")
+    title = re.sub(r"^\s*\[[^\]]{1,12}\]\s*", "", s.get("title") or "")      # '[특징주]' 같은 머리말은 떼요
+    if s.get("dart"):
+        title = title.split(" · ")[-1]                                       # 공시 제목 앞의 회사 이름도 떼요
+    return f"{lab}: {_trim(title, 46)}"
+
+
+def _fact_name(s):
+    w = ev_word(s.get("title"))
+    if s.get("dart"):
+        return f"{w or ('호재' if s.get('level') == 'good' else '주의')} 공시"
+    if s.get("gr") == "C":
+        return "기대·테마 기사" if s.get("level") == "good" else "우려 기사"      # 확인된 사건이 아니라 이유만 짧게 적힌 기사
+    return f"{w or ('호재' if s.get('level') == 'good' else '주의')} 보도"
+
+
+def fact_pick(xs, n=2):
+    """같은 사건을 두 번 적지 않게 이름이 다른 것만 n개"""
+    out, seen = [], set()
+    for s in xs:
+        k = ev_word(s.get("title")) or s.get("title")
+        if k not in seen:
+            seen.add(k)
+            out.append(s)
+    return out[:n]
+
+
+def fact_word(s):
+    n = s.get("n", 1)
+    return _fact_name(s).replace("호재", "좋은").replace("주의", "걱정되는") + (f"({n}곳)" if n > 1 and not s.get("dart") else "")
+
+
+def price_levels(h, closes):
+    """가까운 저항·지지: {'up': [가격, 이름], 'dn': [가격, 이름]} (없으면 그 칸은 빠져요)"""
+    if len(closes) < 21:
+        return {}
+    p, L = closes[-1], [(_sma(closes, 20), "20일 평균선")]
+    cut = slice(-20, None) if len(closes) > len(h.get("d") or []) else slice(-21, -1)      # 오늘 봉은 빼고 앞의 20거래일
+    hs, ls = [x for x in (h.get("h") or [])[cut] if x], [x for x in (h.get("l") or [])[cut] if x]
+    if len(hs) >= 15 and len(ls) >= 15:
+        L += [(max(hs), "20일 최고가"), (min(ls), "20일 최저가")]
+    if len(closes) >= 61:
+        L += [(_sma(closes, 60), "60일 평균선"), (max(closes[-61:-1]), "60일 최고 종가"), (min(closes[-61:-1]), "60일 최저 종가")]
+    if len(closes) >= 201:
+        L += [(max(closes[:-1]), "1년 최고 종가"), (min(closes[:-1]), "1년 최저 종가")]
+    up = min(((v, t) for v, t in L if v and v / p - 1 >= 0.005), key=lambda x: x[0], default=None)
+    dn = max(((v, t) for v, t in L if v and v / p - 1 <= -0.005), key=lambda x: x[0], default=None)
+    out = {}
+    if up:
+        out["up"] = [round(up[0], 4), up[1]]
+    if dn:
+        out["dn"] = [round(dn[0], 4), dn[1]]
+    return out
+
+
+def _price(v, cur):
+    """문장 속 가격: 35,200원 · $152.91"""
+    return _money(round(v) if cur == "KRW" else v, cur) + ("원" if cur == "KRW" else "")
+
+
+def level_text(e):
+    """다시 볼 가격 → ['위 35,200원 (20일 최고가, +4.1%)', '아래 33,100원 (20일 평균선, -2.3%)']"""
+    p, lv, out = e.get("price"), e.get("lv") or {}, []
+    for k, w in (("up", "위"), ("dn", "아래")):
+        if lv.get(k) and p:
+            out.append(f"{w} {_price(lv[k][0], e.get('currency'))} ({lv[k][1]}, {(lv[k][0] / p - 1) * 100:+.1f}%)")
+    return out
+
+
 def classify_pick(e, news, sc):
-    """발굴 종목 하나 → 진입 검토(buy) / 지켜보기(watch) / 위험(risk) 와 이유"""
+    """발굴 종목 하나 → 진입 검토(buy) / 지켜보기(watch) / 위험(risk).
+    문장은 늘 같은 순서로: 결론(lead) → 확인된 점(pros) → 걸리는 점(cons) → 다시 볼 가격(chk)"""
     ns = news["score"]
     ol = e.get("outlook") or {}
     osc = ol.get("score", 0) if ol else 0
-    pct = e.get("pct")
+    pct, c, st = e.get("pct"), e.get("ch") or {}, news["stories"]
     pros, cons = [], []
-    good = [s for s in news["stories"] if s["level"] == "good"]
-    bad = [s for s in news["stories"] if s["level"] == "danger"]
-    for s in good[:2]:
-        pros.append(("호재 공시: " if s.get("dart") else "호재 뉴스: ") + _trim(s["title"], 46) +
-                    (f" ({s['n']}곳 보도)" if s["n"] > 1 else ""))
-    for s in bad[:2]:
-        cons.append(("주의 공시: " if s.get("dart") else "악재 뉴스: ") + _trim(s["title"], 46) +
-                    (f" ({s['n']}곳 보도)" if s["n"] > 1 else ""))
-    c = e.get("ch") or {}
+    for s in st:
+        s.setdefault("gr", ev_grade(s.get("title"), s.get("dart")))
+    good = [s for s in st if s["level"] == "good" and s["gr"] != "D"]
+    bad = [s for s in st if s["level"] == "danger" and s["gr"] != "D"]
+    good.sort(key=lambda s: s["gr"])                          # 공시 → 사건 보도 → 기대·테마 기사 순서
+    bad.sort(key=lambda s: s["gr"])
+    facts = [s for s in good if s["gr"] in ("A", "B")]        # 공시나 사건 보도로 확인된 것
+    pros += [fact_line(s) for s in fact_pick(good)]
+    cons += [fact_line(s) for s in fact_pick(bad)]
+    deal = deal_line(st, e)
+    if deal:
+        (pros if deal[1] >= 5 else cons).insert(1 if deal[1] >= 5 else 0, deal[0])
     hot = too_hot(e, sc)
-    if hot and hot.startswith(("오늘", "RSI")):
+    if hot and hot.startswith("급하게"):
         cons.append(hot)
     for f in (ol.get("factors") or []):
         if f["t"] in ("뉴스 분위기", "호재 공시", "주의 공시"):
@@ -2932,43 +3147,119 @@ def classify_pick(e, news, sc):
         pros.append(fin_line(fin, "pos"))
     elif fin and fin["g"] in ("주의", "위험"):
         cons.insert(0 if fin["g"] == "위험" else len(cons), fin_line(fin, "neg"))
-    calm = e.get("kind") == "kr_stock" and e.get("type") != "etf" and not hot and c.get("t") is not None and c["t"] < 70 and (c.get("turn") or 0) < 3
+    kr = e.get("kind") == "kr_stock" and e.get("type") != "etf"
+    calm = kr and not hot and c.get("t") is not None and c["t"] < 70 and (c.get("turn") or 0) < 3
     if calm and ns > 0:
-        pros.append(f"아직 안 몰림: 투자 심리 온도 {c['t']}도" + (f", 하루 평균 거래는 전체 주식의 {c['turn']:.1f}%" if c.get("turn") is not None else "") +
-                    "예요. 과거 시험에서 사람이 몰린 종목은 5일 뒤 시장보다 평균 1.6% 뒤처졌는데, 여기는 해당하지 않아요.")
+        pros.append(calm_line(c))
     total = int(round(60 * math.tanh(ns / 12) + 0.6 * _clip(osc, -60, 60) + (fin["p"] if fin else 0)))
     nmin = float(sc.get("news_min", 2.5))
+    top = fact_word(facts[0]) if facts else fact_word(good[0]) if good else "좋은 소식"
+    rsn = ""
     if ns <= -nmin or (osc <= -20 and ns < 0):
         verdict = "risk"
-        lead = "피하는 게 나은 이유가 더 많아요."
+        lead = (f"{_iga(fact_word(bad[0]))} 있어요. 지금은 피하는 쪽이 나아요." if bad else "걱정되는 소식이 더 많아요. 지금은 피하는 쪽이 나아요.")
     elif ns >= nmin:
         verdict = "watch"
         if hot:
-            lead = "좋은 뉴스는 있지만 이미 사람이 많이 몰렸어요. 지금 따라 사면 되돌림에 물리기 쉬워요."
+            rsn = "이미 몰림"
+            lead = f"{_iga(top)} 있지만 이미 사람이 몰렸어요({hot_word(e, sc)})." + (
+                " 과거 이런 종목은 5일 뒤 시장보다 평균 1.6% 뒤처졌어요." if kr else " 따라 사면 되돌림에 물리기 쉬워요.")
         elif fin and fin["g"] == "위험":
-            lead = f"좋은 뉴스는 있지만 회사 재무가 위험해 보여요({fin['why'][0]}). 재무부터 확인하세요."
-        elif (e.get("ind") or {}).get("rsi") is None or (e.get("kind") == "kr_stock" and e.get("type") != "etf" and c.get("t") is None):
-            lead = "좋은 뉴스는 있지만 가격·거래량 기록이 모자라, 이미 몰린 상태인지 확인하지 못했어요."
+            rsn = "재무 위험"
+            lead = f"{_iga(top)} 있지만 재무가 위험해요({fin['why'][0]}). 재무부터 확인하세요."
+        elif (e.get("ind") or {}).get("rsi") is None or (kr and c.get("t") is None):
+            rsn = "기록 부족"
+            lead = f"{_iga(top)} 있지만 가격 기록이 짧아, 이미 몰린 상태인지 확인하지 못했어요."
         elif pct is not None and pct <= -3:
-            lead = "좋은 뉴스에도 오늘 크게 내리고 있어요. 내림세가 멈추는지 먼저 보세요."
+            rsn = "오늘 급락"
+            lead = f"{_iga(top)} 있는데도 오늘 {abs(pct):.1f}% 내렸어요. 내림세가 멈추는지 먼저 보세요."
         elif osc <= -8:
-            lead = "좋은 뉴스는 있지만 심리·거래량 신호가 좋지 않아요."
+            rsn = "신호 나쁨"
+            lead = f"{_iga(top)} 있지만 심리·거래량 신호가 나빠요. 서두를 자리가 아니에요."
+        elif not facts:
+            rsn = "근거 부족"
+            lead = "기대·테마 기사뿐이에요. 공시나 사건 보도로 확인된 근거가 아직 없어요."
         else:
             verdict = "buy"
-            lead = "좋은 소식이 있고, 아직 사람이 지나치게 몰리지 않았어요." if calm else "좋은 소식이 있고, 단기간에 급하게 오른 상태는 아니에요."
+            lead = f"{_iga(top)} {'확인됐고' if facts[0].get('dart') else '있고'}, {state_word(e, calm)}"
     else:
         return None
     # 바로 알릴 만큼 강한가: 점수가 크고, 강한 공시가 있거나 여러 매체가 강한 표현으로 보도
     strong = False
     if verdict == "buy" and total >= float(sc.get("instant_buy_score", 38)):
-        strong = any(s["strong"] and (s.get("dart") or s["n"] >= 3) for s in good)
+        strong = any(s["strong"] and (s.get("dart") or s["n"] >= 3) for s in facts)
     elif verdict == "risk" and total <= float(sc.get("instant_risk_score", -35)):
         strong = any(s["strong"] and (s.get("dart") or s["n"] >= 2) for s in bad)
-    return {"verdict": verdict, "score": total, "lead": lead, "pros": pros[:4], "cons": cons[:4], "strong": strong}
+    return {"verdict": verdict, "score": total, "lead": lead, "rsn": rsn, "pros": pros[:4], "cons": cons[:4], "chk": level_text(e), "strong": strong}
+
+
+def _iga(w):
+    """받침에 맞춰 이/가 (괄호로 끝나면 괄호 앞 글자 기준)"""
+    base = re.sub(r"\([^)]*\)$", "", w).rstrip()
+    ch = base[-1:] or "가"
+    has = (ord(ch) - 0xAC00) % 28 != 0 if "가" <= ch <= "힣" else False
+    return w + ("이" if has else "가")
+
+
+def calm_line(c):
+    return (f"아직 안 몰림: 심리 {c['t']}°" + (f", 하루 거래 {c['turn']:.1f}%" if c.get("turn") is not None else "") +
+            "로 과열 기준(80°·5%)보다 낮아요.")
+
+
+def hot_word(e, sc):
+    """무엇이 과열인지 짧게"""
+    pct, c, rsi = e.get("pct"), e.get("ch") or {}, (e.get("ind") or {}).get("rsi")
+    if pct is not None and pct >= float(sc.get("chase_pct", 12)):
+        return f"오늘 {pct:+.1f}%"
+    if e.get("kind") == "kr_stock" and e.get("type") != "etf":
+        if (c.get("turn") or 0) >= 5:
+            return f"하루 거래 {c['turn']:.1f}%"
+        if (c.get("t") or 0) >= 80:
+            return f"심리 {c['t']}°"
+    return f"RSI {rsi:.0f}" if rsi is not None else ""
+
+
+def state_word(e, calm):
+    """진입 검토 결론의 뒷부분: 지금 얼마나 몰렸나"""
+    c = e.get("ch") or {}
+    if calm:
+        return f"아직 사람이 몰리지 않았어요(심리 {c['t']}°)."
+    if e.get("kind") == "kr_stock" and e.get("type") != "etf":
+        if (c.get("t") or 0) >= 70:
+            return f"심리는 {c['t']}°로 뜨거워지는 중이에요. 급하게 따라 살 자리는 아니에요."
+        if (c.get("turn") or 0) >= 3:
+            return f"거래가 하루 {c['turn']:.1f}%로 늘고 있어요. 5%를 넘으면 과열로 봐요."
+    if c.get("dis") is not None:
+        return f"단기 급등은 아니에요(20일 평균보다 {c['dis'] * 100:+.0f}%)."
+    return "단기 급등은 아니에요."
+
+
+# 정리 검토의 근거: 같은 상태였던 종목이 5일 뒤 시장보다 어땠나 (평균 %, 시장을 이긴 비율 %)
+SELL_KR = {"trail_hot": (-1.8, 37, "고점에서 밀렸고 거래도 과열인 종목"), "trail": (0.3, 52, "고점에서 8~20% 밀린 종목"),
+           "rise_hot": (-1.6, 44, "많이 올라 과열인 종목"), "rise": (-0.1, 50, "많이 올랐지만 과열은 아닌 종목"), "gap": (-1.6, 43, "20일 평균보다 15% 넘게 오른 종목")}
+SELL_US = {"trail": (0.1, 50, "고점에서 8~20% 밀린 종목"), "rise": (-0.1, 49, "저점에서 30% 넘게 오른 종목"), "gap": (-0.2, 49, "20일 평균보다 15% 넘게 오른 종목")}
+
+
+def sell_proof(e, kinds, gap):
+    """→ (등급 'strong'|'weak'|'none', 문장)"""
+    if e.get("type") == "etf" or is_cn(e.get("code")):
+        return "none", "이 종류는 과거 시험을 하지 못해 확률로 말하기 어려워요. 아래 가격을 기준으로 판단하세요."
+    kr, c = e.get("kind") == "kr_stock", e.get("ch") or {}
+    hot = kr and ((c.get("turn") or 0) >= 5 or (c.get("t") or 0) >= 80)
+    if kr:
+        k = "trail_hot" if "trail" in kinds and (c.get("turn") or 0) >= 5 else "gap" if gap else "trail" if "trail" in kinds else "rise_hot" if hot else "rise"
+    else:
+        k = "gap" if gap else "trail" if "trail" in kinds else "rise"
+    ex, win, name = (SELL_KR if kr else SELL_US)[k]
+    where = "" if kr else "미국 대형주 시험에서 "
+    if win <= 45:
+        return "strong", f"팔 근거가 뚜렷해요. {where}{name}은 5일 뒤 시장보다 평균 {abs(ex):.1f}% 뒤처졌고, 이긴 경우는 {win}%뿐이었어요."
+    return "weak", f"서둘러 팔 근거는 약해요. {where}{name}은 5일 뒤 시장과 비슷했어요(평균 {ex:+.1f}%, 이긴 경우 {win}%)."
 
 
 def review_holding(e, comp, closes, sc, ctx_news, ctx_dart):
-    """보유 종목 정리 검토: 팔 이유와 들고 갈 이유를 함께. 조건을 넘으면 dict, 아니면 None."""
+    """보유 종목 정리 검토. 조건을 넘으면 dict, 아니면 None.
+    문장 순서: 근거가 얼마나 확실한가(proof) → 지금 팔면(lead·sell) → 계속 들고 가면(hold_lead·hold) → 다시 볼 가격(chk)"""
     p, cur = e.get("price"), e.get("currency")
     if p is None or len(closes) < 5:
         return None
@@ -2988,74 +3279,84 @@ def review_holding(e, comp, closes, sc, ctx_news, ctx_dart):
         sell.append({"w": w, "k": kind, "t": text})
         kinds.append(kind)
     tp, trail, stop = float(sc.get("take_profit_pct", 30)), float(sc.get("trail_pct", 8)), float(sc.get("stop_loss_pct", -10))
+
+    def P(v):
+        return _price(v, cur)
     if gain is not None and gain >= tp:
-        add(3, "profit", f"매수가 {_money(buy, cur)}보다 {gain:+.0f}% 올랐어요. 이만큼 오르면 다른 사람들의 차익실현 매물이 나오기 쉬워요.")
+        add(3, "profit", f"수익 {gain:+.0f}%: 매수가 {P(buy)} → 지금 {P(p)}. 정해 둔 기준(+{tp:.0f}%)을 넘었어요.")
     elif gain is None and run >= tp and dd > -3:
-        add(3, "profit", f"최근 {len(look)}거래일 저점 {_money(low, cur)}보다 {run:+.0f}% 올라 고점 근처예요. "
-                         "이만큼 오르면 다른 사람들의 차익실현 매물이 나오기 쉬워요.")
+        add(3, "profit", f"많이 오름: {len(look)}거래일 최저 {P(low)} → 지금 {P(p)} ({(p / low - 1) * 100:+.0f}%). 고점 바로 아래예요.")
     # 막 꺾인 경우만 (최근 20거래일 안의 고점에서 8~20% 하락). 이미 한참 빠진 종목을 매일 알리진 않아요.
     if -trail * 2.5 < dd <= -trail and peak_ago <= 20 and ((gain is not None and gain > 0) or (gain is None and run >= 20)):
-        add(3, "trail", f"최근 고점 {_money(peak, cur)}보다 {dd:.1f}% 내려왔어요. 오른 만큼의 수익이 줄어드는 중이에요.")
+        add(3, "trail", f"고점에서 {dd:.1f}%: {'오늘' if not peak_ago else str(peak_ago) + '거래일 전'} {P(peak)} → 지금 {P(p)}.")
     if gain is not None and gain <= stop:
-        add(3, "stop", f"매수가 {_money(buy, cur)}보다 {gain:.1f}% 내려 있어요. 손실이 더 커질 수 있는 구간이에요.")
+        add(3, "stop", f"손실 {gain:.1f}%: 매수가 {P(buy)} → 지금 {P(p)}. 정해 둔 기준({stop:.0f}%)에 닿았어요.")
     rsi, ma20 = ind.get("rsi"), ind.get("ma20")
-    if rsi is not None and rsi >= 75:
-        add(1, "hot", f"RSI {rsi:.0f} 과열: 단기간 많이 올라 쉬어 가는(되돌림) 경우가 많은 구간이에요.")
-    if ma20 and p >= ma20 * (1 + float(sc.get("ma20_gap_pct", 15)) / 100):
-        add(1, "hot", f"20일 평균({_money(ma20, cur)})보다 {(p / ma20 - 1) * 100:.0f}% 높아요. 너무 앞서 나가 되돌림이 오기 쉬워요.")
-    if ma20 and p < ma20 and ((gain is not None and gain > 0) or dd <= -trail):
-        add(1, "break", "20일 평균선 아래로 내려와 오르던 흐름이 꺾였어요.")
     c = e.get("ch") or {}
-    if e.get("kind") == "kr_stock" and e.get("type") != "etf":
-        if (c.get("turn") or 0) >= 5:
-            add(1, "hot", f"최근 닷새 하루 평균 전체 주식의 {c['turn']:.1f}%가 거래될 만큼 사람이 몰렸어요. 과거 이런 종목은 5일 뒤 시장보다 평균 2.2% 뒤처졌어요.")
-        elif (c.get("t") or 0) >= 80:
-            add(1, "hot", f"투자 심리 온도가 {c['t']}도로 과열이에요. 과거 이런 종목은 5일 뒤 시장보다 평균 1.5% 뒤처졌어요.")
+    kr = e.get("kind") == "kr_stock" and e.get("type") != "etf"
+    gap = bool(ma20 and p >= ma20 * (1 + float(sc.get("ma20_gap_pct", 15)) / 100))
+    if gap:
+        add(1, "hot", f"급하게 오름: 20일 평균 {P(ma20)}보다 {(p / ma20 - 1) * 100:.0f}% 높아요.")
+    elif rsi is not None and rsi >= 75:
+        add(1, "hot", f"급하게 오름: RSI {rsi:.0f}로 단기 과열 구간이에요.")
+    if kr and (c.get("turn") or 0) >= 5:
+        add(1, "hot", f"거래 과열: 닷새 동안 하루 평균 전체 주식의 {c['turn']:.1f}%가 거래됐어요 (과열 기준 5%).")
+    elif kr and (c.get("t") or 0) >= 80:
+        add(1, "hot", f"심리 과열: 투자 심리 {c['t']}°예요 (과열 기준 80°).")
     fin = fin_of(e)
     if fin and fin["g"] == "위험":
-        add(1, "fin", f"회사 재무가 위험해 보여요({', '.join(fin['why'])}).")
+        add(1, "fin", fin_line(fin, "neg"))
     code = e.get("code")
     since = time.time() - 48 * 3600
     dz = [x for x in ctx_dart.get(code, []) if x.get("level") == "danger"]
-    bz = [x for x in ctx_news.get(code, []) if x.get("level") == "danger" and (x.get("time") or 0) >= since]
+    bz = [x for x in ctx_news.get(code, []) if x.get("level") == "danger" and (x.get("time") or 0) >= since and ev_grade(x.get("title")) == "B"]
     if dz:
-        add(2, "bad", "주의 공시: " + _trim(dz[0].get("title", ""), 40))
+        add(2, "bad", fact_line({"title": dz[0].get("title", ""), "dart": True, "level": "danger"}))
     elif bz:
-        add(1, "badnews", "주의 뉴스: " + _trim(bz[0].get("title", ""), 40))
+        add(1, "badnews", fact_line({"title": bz[0].get("title", ""), "n": bz[0].get("nsrc", 1), "level": "danger"}))
+    # 20일선 아래로 내려온 것은 시험에서 뒤따르는 하락이 없어서, 무게 없이 알려만 드려요
+    if ma20 and p < ma20 and ((gain is not None and gain > 0) or dd <= -trail):
+        add(1, "break", f"20일 평균 아래: {P(ma20)}보다 {(1 - p / ma20) * 100:.1f}% 낮아요. 이것만으로는 팔 근거가 안 돼요.")
     if ol and ol.get("score", 0) <= -20:
-        add(1, "trend", f"1~5일 전망이 '{ol.get('label')}'({ol.get('score')})예요.")
+        add(1, "trend", f"단기 전망: '{ol.get('label')}'({ol.get('score')})이에요.")
     weight = sum(x["w"] for x in sell)
     primary = {"profit", "trail", "stop", "bad"} & set(kinds)
     if weight < int(sc.get("sell_min", 3)) or not primary:
         return None
-    hold = [f"{f['t']}: {f['why']}" for f in sorted(ol.get("factors") or [], key=lambda f: -f["p"]) if f["p"] > 0]
+    grade, proof = sell_proof(e, kinds, gap)
+    if dz:
+        grade, proof = "strong", f"{_iga(fact_word({'title': dz[0].get('title', ''), 'dart': True, 'level': 'danger'}))} 나왔어요. 내용을 먼저 확인하세요."
+    hold = []
+    for f in sorted(ol.get("factors") or [], key=lambda f: -f["p"]):
+        if f["p"] > 0 and f["t"] != "뉴스 분위기":
+            hold.append(f"{f['t']}: {f['why']}")
+    gz = [x for x in ctx_news.get(code, []) if x.get("level") == "good" and (x.get("time") or 0) >= since and ev_grade(x.get("title")) == "B"]
+    if gz:
+        hold.insert(0, fact_line({"title": gz[0].get("title", ""), "n": gz[0].get("nsrc", 1), "level": "good"}))
     if fin and fin["g"] == "좋음":
         hold.append(fin_line(fin, "pos"))
-    if c.get("t") is not None and c["t"] < 70 and (c.get("turn") or 0) < 3 and e.get("kind") == "kr_stock" and "hot" not in kinds:
-        hold.append(f"아직 안 몰림: 투자 심리 온도 {c['t']}도로, 사람이 지나치게 몰린 상태는 아니에요.")
+    if kr and c.get("t") is not None and c["t"] < 70 and (c.get("turn") or 0) < 3 and "hot" not in kinds:
+        hold.append(calm_line(c))
     if (c.get("fr5") or 0) >= 0.3:
-        hold.append(f"외국인 지분 늘어남: 외국인 보유율이 닷새 새 {c['fr5']:+.1f}%p 늘어 {c['fr']:.1f}%예요.")
+        hold.append(f"외국인 매수: 보유율이 닷새 새 {c['fr5']:+.1f}%p 늘어 {c['fr']:.1f}%예요.")
     hold = hold[:3]
+    word = "정리 검토"
     if "stop" in kinds:
-        lead = "지금 팔면 손실이 더 커지는 걸 막을 수 있어요."
+        lead = f"지금 팔면 손실을 {gain:.0f}%에서 멈출 수 있어요."
         word = "손절 검토"
     elif "trail" in kinds:
-        lead = "지금 팔면 고점에서 이미 줄어든 수익을 더 잃지 않을 수 있어요."
-        word = "정리 검토"
+        lead = (f"지금 팔면 남은 수익 {gain:+.0f}%를 지킬 수 있어요." if gain is not None else "지금 팔면 고점에서 더 밀리는 걸 피할 수 있어요.")
     elif "profit" in kinds or "hot" in kinds:
-        lead = "지금 팔면 다른 사람들의 차익실현으로 수익이 줄어드는 걸 피할 수 있어요."
-        word = "정리 검토"
+        lead = (f"지금 팔면 수익 {gain:+.0f}%를 챙기고, 다른 사람들의 차익실현에 밀리는 걸 피할 수 있어요." if gain is not None
+                else "지금 팔면 다른 사람들의 차익실현 매물이 나오기 전에 정리할 수 있어요.")
     else:
         lead = "지금 팔면 악재가 가격에 더 반영되기 전에 빠질 수 있어요."
-        word = "정리 검토"
-    if hold:
-        hold_lead = f"하지만 좋은 신호도 {len(hold)}개 있어요. 계속 들고 가면 더 오를 수도 있지만, 당장은 수익이 줄어들 수 있어요."
-    else:
-        hold_lead = "들고 갈 이유로 볼 만한 좋은 신호는 지금은 뚜렷하지 않아요."
+    hold_lead = (f"계속 들고 가면 더 오를 수도 있어요. 들고 갈 근거가 {len(hold)}개 있어요." if hold else
+                 "계속 들고 갈 뚜렷한 근거는 지금 없어요.")
     return {"code": code, "name": e.get("name"), "kind": e.get("kind"), "currency": cur, "type": e.get("type"), "st": e.get("st"),
             "price": e.get("price"), "pct": e.get("pct"), "buy": buy, "gain": round(gain, 1) if gain is not None else None,
             "peak": peak, "dd": round(dd, 1), "word": word, "lead": lead, "sell": [x["t"] for x in sell],
-            "hold_lead": hold_lead, "hold": hold, "weight": weight}
+            "grade": grade, "proof": proof, "chk": level_text(e), "hold_lead": hold_lead, "hold": hold, "weight": weight}
 
 
 # ---------------------------------------------------------------- 점검 알림 (장 시작 1시간 뒤)
@@ -3076,30 +3377,6 @@ def next_brief_at(mkt, ts, after_min):
         if ses and ses[0] + after_min * 60 > ts:
             return ses[0] + after_min * 60
     return None
-
-
-_NEWS_LB = ("호재 뉴스", "악재 뉴스", "주의 뉴스", "주의 공시", "호재 공시")
-
-
-def _first_sent(s):
-    mt = re.match(r"^.*?(요|다)\.(?=\s|$)", str(s))
-    return mt.group(0) if mt else str(s)
-
-
-def short_reasons(items):
-    """이유 목록 → (한 줄씩 볼 것, 이름표만 볼 것). '정배열: 설명…' 은 이름표, 뉴스는 제목, 문장은 첫 문장만."""
-    lines, labels = [], []
-    for s in items or []:
-        s = str(s)
-        i = s.find(": ")
-        lb = s[:i] if 0 < i <= 18 else ""
-        if lb in _NEWS_LB:
-            lines.append(f"{lb}: {_trim(s[i + 2:], 60)}")
-        elif lb:
-            labels.append(lb)
-        else:
-            lines.append(_first_sent(s))
-    return lines, labels
 
 
 # ---------------------------------------------------------------- 세 시장 점검 (30분마다)
@@ -3328,21 +3605,38 @@ def embed_brief_head(mkt, when, mood, counts, dash):
             "footer": {"text": "장 시작 1시간 뒤 점검 · 규칙 기반 참고 신호예요. 판단은 직접 하세요."}, "kakao": short}
 
 
+def say_lines(items, n):
+    """'라벨: 문장' 목록 → 디스코드 줄 ('· **라벨** 문장')"""
+    out = []
+    for s in (items or [])[:n]:
+        s = str(s)
+        i = s.find(": ")
+        out.append(f"· **{s[:i]}** {_trim(s[i + 2:], 110)}" if 0 < i <= 20 else f"· {_trim(s, 120)}")
+    return out
+
+
+def _tags_of(items, n):
+    return ", ".join(_trim(str(x).split(": ", 1)[0], 18) for x in (items or [])[:n])
+
+
+SELL_GRADE = {"strong": "팔 근거 뚜렷", "weak": "팔 근거 약함", "none": "시험 자료 없음"}
+
+
 def embed_sell(r, instant=False):
     cur = r.get("currency")
     gain = f" · 수익 {r['gain']:+.0f}%" if r.get("gain") is not None else ""
     head = ("⚡ " if instant else "") + f"📤 [{r['name']} · 보유] {r['word']}{gain}"
-    sl, slb = short_reasons(r["sell"])
-    hl, hlb = short_reasons(r["hold"])
-    lines = [f"**{r['lead']}**"] + [f"· {x}" for x in sl[:3]] + ([f"· {' · '.join(slb)}"] if slb else [])
-    lines += ["", f"**{r['hold_lead']}**"] + [f"· {x}" for x in hl[:2]] + ([f"· {' · '.join(hlb)}"] if hlb else [])
+    gr = SELL_GRADE.get(r.get("grade"), "")
+    lines = ([f"**{gr}** — {r['proof'].split('. ', 1)[-1]}"] if gr else []) + ["", f"**{r['lead']}**"] + say_lines(r["sell"], 3)
+    lines += ["", f"**{r['hold_lead']}**"] + say_lines(r["hold"], 3)
+    if r.get("chk"):
+        lines += ["", "**다시 볼 가격** " + " · ".join(r["chk"])]
     fields = [{"name": "현재가", "value": f"{_money(r.get('price'), cur)} ({_fmt_pct(r.get('pct'))})", "inline": True}]
     if r.get("buy"):
         fields.append({"name": "매수가", "value": _money(r["buy"], cur), "inline": True})
-    good = (hlb + hl)[:3]
-    kk = (f"📤 {r['name']} {r['word']}{gain}\n팔면: {r['lead'].replace('지금 팔면 ', '')} ({_trim(sl[0] if sl else '', 40)})\n"
-          f"들고 가면: " + (f"좋은 신호 {len(r['hold'])}개({', '.join(good)}), 당장은 수익이 줄 수 있어요" if r["hold"] else "뚜렷한 좋은 신호 없음"))
-    return {"title": _trim(head, 256), "color": COLOR["sell"], "description": _trim("\n".join(lines), 2000),
+    kk = (f"📤 {r['name']} {r['word']}{gain}\n{gr}\n팔면: {r['lead'].replace('지금 팔면 ', '')} ({_tags_of(r['sell'], 2)})\n"
+          f"들고 가면: " + (f"근거 {len(r['hold'])}개({_tags_of(r['hold'], 3)})" if r["hold"] else "뚜렷한 근거 없음"))
+    return {"title": _trim(head, 256), "color": COLOR["sell"], "description": _trim("\n".join(lines).strip(), 2000),
             "fields": fields, "kakao": ("⚡ " if instant else "") + kk,
             "footer": {"text": ("장중에 새로 생긴 신호라 바로 알려요 · " if instant else "") + "팔지 말지는 직접 정해요 · 일부만 정리하는 방법도 있어요"}}
 
@@ -3353,20 +3647,17 @@ def embed_pick(p, instant=False):
                          "watch": ("👀", "지켜보기", COLOR["info"])}[p["verdict"]]
     title = ("⚡ " if instant else "") + f"{icon} [{p['name']} · {BRIEF_LABEL.get(p.get('mkt'), '')}] {word} · 점수 {p['score']:+d}"
     lines = [f"**{p['lead']}**"]
-    pl, plb = short_reasons(p.get("pros"))
-    cl, clb = short_reasons(p.get("cons"))
-    if p["verdict"] != "risk" and (pl or plb):
-        lines += ["들어갈 이유"] + [f"· {x}" for x in pl[:2]] + ([f"· {' · '.join(plb[:4])}"] if plb else [])
-    if cl or clb:
-        lines += ["조심할 점" if p["verdict"] != "risk" else "피할 이유"] + [f"· {x}" for x in cl[:2]] + (
-            [f"· {' · '.join(clb[:3])}"] if clb else [])
+    if p["verdict"] != "risk" and p.get("pros"):
+        lines += ["", "**확인된 점**"] + say_lines(p["pros"], 3)
+    if p.get("cons"):
+        lines += ["", "**걸리는 점**" if p["verdict"] != "risk" else "**피할 이유**"] + say_lines(p["cons"], 3)
+    if p.get("chk"):
+        lines += ["", "**다시 볼 가격** " + " · ".join(p["chk"])]
     kk = f"{icon} {p['name']} {word} ({p['score']:+d}) {_money(p.get('price'), cur)} {_fmt_pct(p.get('pct'))}\n"
     if p["verdict"] != "risk":
-        kk += "이유: " + ", ".join([_trim(x.split(": ", 1)[-1], 34) for x in pl[:1]] + plb[:3])
-        if cl or clb:
-            kk += "\n조심: " + ", ".join([_trim(x, 34) for x in cl[:1]] + clb[:2])
+        kk += "확인: " + (_tags_of(p.get("pros"), 3) or "없음") + ("\n걸림: " + _tags_of(p["cons"], 2) if p.get("cons") else "")
     else:
-        kk += "피할 이유: " + ", ".join([_trim(x.split(": ", 1)[-1], 40) for x in cl[:1]] + clb[:2])
+        kk += "피할 이유: " + _tags_of(p.get("cons"), 3)
     e = {"title": _trim(title, 256), "color": color, "description": _trim("\n".join(lines), 2000),
          "fields": [{"name": "현재가", "value": f"{_money(p.get('price'), cur)} ({_fmt_pct(p.get('pct'))})", "inline": True}],
          "footer": {"text": ("강한 신호라 장중에 바로 알려요 · " if instant else "") + "경제 뉴스·공시에서 찾은 미보유 종목 · 규칙 기반 참고 신호"},
@@ -3420,6 +3711,17 @@ def update_status(state, source, ok, message, alerts):
     return changed
 
 
+def soft_status(state, source, message):
+    """잠깐 늦어지는 상태(slow): 화면에만 노란 점으로 보여주고 알림은 보내지 않아요"""
+    st = state.setdefault("status", {}).setdefault(source, {})
+    changed = st.get("state") != "slow" or st.get("message") != message
+    if st.get("state") != "slow":
+        st.clear()
+        st.update(state="slow", since=now().isoformat(timespec="minutes"))
+    st["message"] = message
+    return changed
+
+
 def merge_items(old, new):
     ids = {x["id"] for x in new}
     return new + [x for x in old if x["id"] not in ids]
@@ -3464,6 +3766,7 @@ class Radar:
         self.kr_names_fail = 0.0
         self.name_idx = None
         self.name_idx_key = None
+        self.g2b_job = None           # 나라장터를 받는 중이면 {at, done, items|err}
         self.fin = load_json(FIN_PATH, {}) or {}     # 재무 요약 {kr: {코드: 22칸}, us: {티커: 22칸}, raw: {...}, meta: {...}}
         self.fin_tried = {}           # 이번에 켠 뒤로 물어본 회사 (보고서별)
         self.fin_us = None            # 미국 표를 받는 중이면 {jobs, got, tick, ...}
@@ -3736,13 +4039,14 @@ class Radar:
             res = classify_pick(e, c, self.scfg)
             if not res:
                 continue
-            top = (c.get("stories") or [{}])[0]
+            cs = c.get("stories") or [{}]
+            top = next((x for x in cs if x.get("gr") in ("A", "B") and x.get("level") != "info"), cs[0])    # 확인된 소식을 대표로
             ind = e.get("ind") or {}
             picks.append(dict(res, code=c["code"], name=c["name"], mkt=c["mkt"], kind=kind, currency=e.get("currency"),
                               price=e.get("price"), pct=e.get("pct"), st=e.get("st"), news_score=c["score"], rsi=ind.get("rsi"),
                               outlook=(e.get("outlook") or {}).get("label"), title=top.get("title", ""),
                               url=top.get("url", ""), source=top.get("source", ""), n=top.get("n", 1),
-                              stories=[{k: s.get(k) for k in ("title", "url", "source", "n", "level", "dart")} for s in c["stories"][:4]],
+                              stories=[{k: s.get(k) for k in ("title", "url", "source", "n", "level", "dart", "gr")} for s in c["stories"][:4]],
                               spark=(e.get("dv") or [])[-40:], _e=e))
         china = {"stories": disc.get("china", []), "scan": dict(disc.get("cn_scan", {}))} if self.china_on() else None
         return {"picks": picks, "stories": disc.get("stories", []), "scan": dict(disc.get("scan", {})), "china": china}
@@ -3968,8 +4272,9 @@ class Radar:
             if obj.get("status") not in ("000", "013"):
                 raise RuntimeError(f"DART {obj.get('status')} {obj.get('message')}")
             got = parse_dart_fin(obj.get("list"), {corps[c]: c for c in need})
-            if len(obj.get("list") or []) > 50 and not got:
-                raise RuntimeError("DART 재무 응답 모양이 예상과 달라요: " + ", ".join(sorted((obj["list"][0] or {}).keys()))[:100])
+            won = [x for x in obj.get("list") or [] if (x.get("currency") or "KRW") == "KRW"]
+            if len(won) > 50 and not got:
+                raise RuntimeError("DART 재무 응답 모양이 예상과 달라요: " + ", ".join(sorted((won[0] or {}).keys()))[:100])
             for c in need:
                 tried[c] = ts
                 if got.get(c):
@@ -3996,8 +4301,9 @@ class Radar:
         if self.fin_us is None:
             if ts - m.get("us_at", 0) < 7 * 86400:
                 return False
-            repo = self.gh.repo if self.gh else ""
-            who = f"https://github.com/{repo} {repo.split('/')[0]}@users.noreply.github.com" if repo else "personal use"
+            # SEC 는 '이름 이메일' 모양으로 누가 받는지 밝히라고 해요. .env 에 SEC_CONTACT=이메일 을 적으면 그걸로 알려요
+            owner = self.gh.repo.split("/")[0] if self.gh else "personal"
+            who = os.environ.get("SEC_CONTACT", "").strip() or f"{owner}@users.noreply.github.com"
             obj = sec_get(SEC_TICKERS, who)
             f = [str(x) for x in obj.get("fields") or []]
             ic, it, ix = f.index("cik"), f.index("ticker"), f.index("exchange")
@@ -4078,6 +4384,7 @@ class Radar:
         for p in picks:
             p.pop("_e", None)
         return {"at": int(ts), "sell": sells, "buy": buy[:show * 2], "watch": watch[:show], "risk": risk[:show], "entries": ents,
+                "tot": {"buy": len(buy), "watch": len(watch), "risk": len(risk)},
                 "stories": found.get("stories", [])[:8], "scan": found.get("scan", {}), "next": nxt, "china": found.get("china"),
                 "last": {k: v for k, v in self.state.get("brief", {}).items()},
                 "b30": {k: self.state.get("b30", {}).get(k) for k in ("at", "tone")},
@@ -4590,19 +4897,52 @@ class Radar:
             elif not self.g2b_key:
                 status_changed |= update_status(state, "g2b", None, "DATA_GO_KR_KEY 미설정", alerts)
             else:
-                try:
-                    items = fetch_g2b(cfg, self.g2b_key)
+                # 응답이 느릴 때가 많아서 따로(스레드) 받아요. 기다리는 동안에도 공시·시세는 멈추지 않아요
+                job = self.g2b_job
+                if job is None:
+                    ok_at = float(state.get("g2b_ok") or 0)
+                    look = float(cfg.get("g2b", {}).get("lookback_hours", 3))
+                    job = self.g2b_job = {"at": ts, "done": False, "hours": look + ((ts - ok_at) / 3600 if ok_at else 0)}   # 끊겼던 동안의 개찰도 다시 훑어요
+
+                    def work(job=job, cfg=cfg, key=self.g2b_key):
+                        try:
+                            job["items"], job["fails"] = fetch_g2b(cfg, key, job["hours"])
+                        except Exception as e:  # noqa: BLE001
+                            job["err"] = e
+                        job["done"] = True
+                    if self.args.dry_run or getattr(self.args, "once", False):
+                        work()
+                    else:
+                        threading.Thread(target=work, name="g2b", daemon=True).start()
+                        job["wait"] = True
+                if not job["done"]:
+                    wait = 5 if ts - job["at"] < 900 else wait
+                    if ts - job["at"] >= 900:
+                        self.g2b_job = None          # 15분 넘게 소식이 없으면 버리고 다음에 새로
+                else:
+                    self.g2b_job = None
                     seen = set(state.get("seen_g2b", []))
-                    for it in items:
+                    for it in job.get("items") or []:
                         if it["id"] not in seen:
                             it["first_seen"] = t.isoformat(timespec="seconds")
                             new_g2b.append(it)
                             seen.add(it["id"])
                     state["seen_g2b"] = list(seen)[-4000:]
-                    status_changed |= update_status(state, "g2b", True, "정상", alerts)
-                except Exception as e:  # noqa: BLE001
-                    log(f"나라장터 오류: {e}")
-                    status_changed |= update_status(state, "g2b", False, _trim(str(e), 300), alerts)
+                    err = job.get("err") or (job["fails"][0][1] if job.get("fails") else None)
+                    if err is None:
+                        state["g2b_ok"], state["g2b_bad"] = int(job["at"]), 0
+                        status_changed |= update_status(state, "g2b", True, "정상", alerts)
+                    else:
+                        n = state["g2b_bad"] = int(state.get("g2b_bad") or 0) + 1
+                        wait = min(wait, 120 * n)              # 늦으면 2분, 4분 뒤에 다시
+                        why = g2b_error(err) + (f" ({job['fails'][0][0]}만, 나머지는 정상)" if job.get("fails") else "")
+                        last = f" · 마지막 정상 {datetime.fromtimestamp(state['g2b_ok'], KST):%m/%d %H:%M}" if state.get("g2b_ok") else ""
+                        log(f"나라장터: {why} · {wait // 60:.0f}분 뒤 다시 ({n}번째) · {_trim(str(err), 120)}")
+                        if n < 4 and state.get("status", {}).get("g2b", {}).get("state") in ("ok", "slow"):
+                            # 잠깐 늦는 건 흔해서 '오류'로 알리지 않고, 놓친 시간은 다음 성공 때 다시 훑어요
+                            status_changed |= soft_status(state, "g2b", f"{why}. 곧 다시 확인해요{last}")
+                        else:
+                            status_changed |= update_status(state, "g2b", False, f"{why}. 계속 다시 확인하고 있어요{last}", alerts)
             self.next["g2b"] = ts + wait
 
         # 2.5) 시세
