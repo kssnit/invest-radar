@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-24T11:05:02+09:00",
+ "saved_at": "2026-12-24T11:07:40+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -24,6 +24,18 @@
   }
  },
  "dart": [
+  {
+   "id": "20261224800132",
+   "corp": "LIG D&A",
+   "stock_code": "079550",
+   "title": "단일판매ㆍ공급계약체결",
+   "date": "2026-12-24",
+   "filer": "LIG디펜스앤에어로스페이스",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261224800132",
+   "level": "good",
+   "held": true,
+   "first_seen": "2026-12-24T11:07:40+09:00"
+  },
   {
    "id": "20261224800055",
    "corp": "LIG D&A",
@@ -2411,18 +2423,6 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-11-27T16:51:45+09:00"
-  },
-  {
-   "id": "20261127001851",
-   "corp": "삼성전자",
-   "stock_code": "005930",
-   "title": "특수관계인과의보험거래",
-   "date": "2026-11-27",
-   "filer": "삼성전자",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261127001851",
-   "level": "info",
-   "held": true,
-   "first_seen": "2026-11-27T16:48:45+09:00"
   }
  ],
  "g2b": [
