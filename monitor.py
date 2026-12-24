@@ -2426,10 +2426,13 @@ def is_china_news(title):
 # 중국 뉴스가 한국 증시에 좋은지 나쁜지 (규칙, 위에서부터 처음 맞는 것). 대시보드(docs/index.html 의 CN_IMPACT)도 같은 표를 써요
 CN_IMPACT = [
     (("수출 통제", "수출통제", "수출 규제", "수출규제", "통제 강화", "규제 강화", "규제법", "통제법", "봉쇄", "블랙리스트", "엔티티", "제재",
-      "MATCH", "매치법"), ("반도체", "칩", "AI", "장비", "HBM", "엔비디아"),
+      "MATCH", "매치법", "반도체 규제", "규제 우려"), ("반도체", "칩", "AI", "장비", "HBM", "엔비디아"),
      -1, "반도체 부담(단기)",
      "미국이 중국 반도체를 더 죄면 삼성전자·SK하이닉스의 중국 공장 장비 반입과 중국 매출이 불확실해져 단기 부담이에요. "
-     "중국 경쟁사를 묶어 둔다는 점에서 길게는 한국에 반사이익이라는 시각도 있어요."),
+     "중국 경쟁사를 묶어 둔다는 점에서 길게는 한국에 반사이익이라는 시각도 있어요.",
+     ("통제 완화", "통제 해제", "통제 유예", "규제 완화", "규제 해제", "규제 유예", "규제 풀")),
+    (("통제 완화", "통제 해제", "통제 유예", "규제 완화", "규제 해제", "규제 유예", "규제 풀"), ("반도체", "칩", "AI", "장비", "HBM", "엔비디아"), 1, "반도체 규제 완화",
+     "대중국 반도체 규제가 풀리면 삼성전자·SK하이닉스의 중국 공장과 중국 매출 불확실성이 줄어요."),
     (("희토류",), ("통제", "제한", "금지", "중단", "무기화"), -1, "공급망 부담",
      "중국이 희토류 수출을 죄면 배터리·자동차·방산 부품 공급에 부담이에요."),
     (("관세",), ("인하", "유예", "철회", "면제", "완화"), 1, "관세 완화",
@@ -2560,11 +2563,10 @@ def kr_cues(texts, heads=()):
 def china_read(titles, leads):
     """중국 소식 해석 v2: 제목들 + 기사 첫머리(leads). 주제 규칙(CN_IMPACT)과 기사가 한국에 대해 쓴 표현을 함께 봐요.
     → {"dir", "label", "why", "conf"(높음/보통/낮음/엇갈림), "read"(읽은 첫머리 수), "cues", "src", "v": 2}"""
-    tt = " ".join(titles)
-    lt = " ".join(x["title"] + " " + x["body"] for x in leads)
     themes = []
-    for rule in CN_IMPACT:
-        w = 1.0 if _rule_hit(rule, tt) else 0.6 if lt and _rule_hit(rule, lt) else 0
+    for rule in CN_IMPACT:      # 화면에 보이는 대표 제목이 가장 무겁게. 낱말은 한 제목·한 기사 안에 같이 있을 때만 (여러 제목을 이어 붙이면 없는 뜻이 생겨요)
+        w = (1.5 if titles and _rule_hit(rule, titles[0]) else 1.0 if any(_rule_hit(rule, x) for x in titles[1:])
+             else 0.6 if any(_rule_hit(rule, x["title"] + " " + x["body"]) for x in leads) else 0)
         if w:
             themes.append((rule[2] * w, rule[3], rule[4]))
     themes.sort(key=lambda x: -abs(x[0]))
@@ -2583,7 +2585,9 @@ def china_read(titles, leads):
         why = "기사가 한국 쪽에 대해 " + ("좋게 보는" if d > 0 else "걱정하는") + " 표현을 써요."
     else:
         label, why = "방향 뚜렷하지 않음", "한국 증시에 좋을지 나쁠지 뚜렷하지 않아요."
-    if mixed and d:
+    if th and d * th[0] < 0:      # 주제는 부담인데 기사 말투는 반대: 어느 쪽이라고 말하지 않아요
+        d, mixed, conf = 0, True, "엇갈림"
+    if mixed:
         label += " · 시각 엇갈림"
     ev = []
     if leads:
