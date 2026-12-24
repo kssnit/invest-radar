@@ -306,7 +306,7 @@
   .phase { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; font-size: 12px; font-weight: 700; border-radius: 999px; background: var(--panel-2); color: var(--ink-2); }
   .phase i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
   .phase.regular { background: rgba(58, 208, 127, .15); color: var(--live); } .phase.ext { background: rgba(110, 168, 255, .16); color: var(--accent-2); } .phase.holiday { background: rgba(242, 169, 59, .14); color: var(--warn); }
-  .tile { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; text-align: left; padding: var(--g3); min-width: 0;
+  .tile { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; align-content: start; gap: 4px 8px; text-align: left; padding: var(--g3); min-width: 0;
     background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); transition: border-color .15s, background .15s; }
   .tile:hover { background: var(--panel-2); border-color: var(--line-2); }
   .t-name { min-width: 0; font-size: 13px; font-weight: 600; color: var(--ink-2); } .t-name span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
