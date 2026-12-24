@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-24T14:37:29+09:00",
+ "saved_at": "2026-12-24T14:39:29+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -47,6 +47,18 @@
    "level": "good",
    "held": true,
    "first_seen": "2026-12-24T09:37:20+09:00"
+  },
+  {
+   "id": "20261224000295",
+   "corp": "대한항공",
+   "stock_code": "003490",
+   "title": "임원ㆍ주요주주특정증권등소유상황보고서",
+   "date": "2026-12-24",
+   "filer": "차재영",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261224000295",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-24T14:39:29+09:00"
   },
   {
    "id": "20261224000289",
@@ -2411,18 +2423,6 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-11-27T16:59:45+09:00"
-  },
-  {
-   "id": "20261127800597",
-   "corp": "카카오",
-   "stock_code": "035720",
-   "title": "[기재정정]주식소각결정",
-   "date": "2026-11-27",
-   "filer": "카카오",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261127800597",
-   "level": "good",
-   "held": true,
-   "first_seen": "2026-11-27T15:26:45+09:00"
   }
  ],
  "g2b": [
