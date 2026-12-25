@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-26T06:16:18+09:00",
+ "saved_at": "2026-12-26T06:21:06+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -18,9 +18,9 @@
    "since": ""
   },
   "market": {
-   "state": "fail",
-   "message": "시세 업로드 실패: Remote end closed connection without response",
-   "since": "2026-12-26T06:16+09:00"
+   "state": "ok",
+   "message": "정상 · 지수 15개 · 종목 21개",
+   "since": ""
   }
  },
  "dart": [
