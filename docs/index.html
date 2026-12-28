@@ -74,7 +74,11 @@
   .cseg button:disabled { opacity: .35; cursor: default; }
   .cspan { min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .cspan::-webkit-scrollbar { display: none; }
-  .cday { font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+  .cseg button[aria-disabled="true"] { opacity: .38; }
+  .cnow { margin-top: 8px; font-size: 12.5px; line-height: 1.55; color: var(--ink-2); word-break: keep-all; }
+  .clite { color: #f0b35a; } .clite b { font-weight: 650; }
+  .cnow.flash { animation: cflash .9s ease-out; border-radius: 6px; }
+  @keyframes cflash { 0%, 40% { background: rgba(240, 179, 90, .22); } 100% { background: transparent; } }
   .cact { margin-left: auto; display: flex; gap: 8px; align-items: center; }
   .cbtn { font-size: 13px; line-height: 20px; font-weight: 600; padding: 7px 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--ink); white-space: nowrap; }
   .cbtn b { color: var(--accent-2); }
@@ -320,6 +324,7 @@
     .cl { font-size: 11px; } .cl > div { gap: 0 5px; }
     .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
+  @media (max-width: 460px) { .cspan .cseg button { padding-left: 4px; padding-right: 4px; font-size: 12px; } }
   @media (max-width: 375px) { .cspan .cseg button { padding-left: 2px; padding-right: 2px; font-size: 11.5px; } }
   @media (prefers-reduced-motion: reduce) {
     * { transition: none !important; }
@@ -1062,7 +1067,7 @@
     var rc = String(e.rc || e.code), m = /^(.+?)(?:\.(O|N|K|A))?$/.exec(rc), t = m[1].replace(/[.\-]/g, "_"), o = m[2] === "O" ? [105, 106, 107] : m[2] === "K" || m[2] === "A" ? [107, 106, 105] : [106, 105, 107];
     return o.map(function (x) { return x + "." + t; });
   }
-  var CHART_V = "225", CHART_X = {
+  var CHART_V = "226", CHART_X = {
     api: "https://api.stock.naver.com", relay: relayT, jsonp: jsonpCb, emSecid: emList, emHit: function (e, s) { EM_HIT[e.symbol] = s; },
     relayOk: function () { return !(PROXY_ERR && !PROXY_AT) && !(window.__PREVIEW_PROXY__ === ""); },   // 이 인터넷에서 중계 서버가 한 번도 안 됐으면 다른 곳부터
     mkt: mktOfEntry, digits: digits, fmt: fmt, esc: esc, isOpen: isOpen, levels: function (e) { return levelOf(e); }, prevClose: function (e) { return e.prev; },

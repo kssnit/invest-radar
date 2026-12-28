@@ -226,7 +226,7 @@
     ["lv", "지지·저항선", "가까운 최고·최저가와 평균선 가운데, 지금 값에서 가장 가까운 위·아래 가격이에요."],
     ["env", "엔벨로프 (20, 10%)", "20봉 평균에서 위아래 10% 떨어진 선. 평균에서 얼마나 멀어졌는지 한눈에 봐요."],
     ["sar", "파라볼릭 SAR", "점이 가격 아래에 있으면 상승, 위로 옮겨 가면 추세가 꺾였다는 신호로 봐요."],
-    ["vwap", "VWAP", "그날 거래된 값의 평균(거래량 반영). 당일 산 사람들의 평균 단가라 기관이 기준으로 삼아요. 1일·분봉에서만 보여요."],
+    ["vwap", "VWAP", "그날 거래된 값의 평균(거래량 반영). 당일 산 사람들의 평균 단가라 기관이 기준으로 삼아요. 당일·분봉에서만 보여요."],
     ["buy", "내 매수가", "내가 산 가격을 선으로 보여줘요. config.json 의 buy_price 에 적어 둔 종목에서만 켤 수 있어요."]
   ];
   var SUBS = [
@@ -247,20 +247,21 @@
     ["과열·눌림 보기", { main: { ma: 1, bb: 1, buy: 1 }, mas: [20], sub: { vol: 1, rsi: 1, sto: 1 } }],
     ["수급 보기", { main: { ma: 1, vp: 1, lv: 1, buy: 1 }, mas: [20, 60], sub: { vol: 1, obv: 1, fr: 1 } }]
   ];
-  var SPANS = { D: [["3개월", 63], ["6개월", 126], ["1년", 250], ["3년", 750]], W: [["1년", 52], ["3년", 156], ["5년", 260], ["전체", 0]], M: [["3년", 36], ["5년", 60], ["10년", 120], ["전체", 0]] };
+  // [이름, 저장값, 몇 달] (0 = 전체)
+  var SPANS = { D: [["3개월", 63, 3], ["6개월", 126, 6], ["1년", 250, 12], ["3년", 750, 36]], W: [["1년", 52, 12], ["3년", 156, 36], ["5년", 260, 60], ["전체", 0, 0]], M: [["3년", 36, 36], ["5년", 60, 60], ["10년", 120, 120], ["전체", 0, 0]] };
   var MINS = [1, 3, 5, 10, 15, 30, 60];
-  var DEF = { unit: "1d", min: 5, spanD: 126, spanW: 156, spanM: 120, type: "candle", type1: "line", bars: { main: { ma: 1, buy: 1 }, mas: [5, 20, 60, 120], sub: { vol: 1 } }, day: { main: { buy: 1 }, mas: [5, 20], sub: { vol: 1 } } };
+  var DEF = { unit: "1d", intra: "1d", min: 5, spanD: 126, spanW: 156, spanM: 120, type: "candle", type1: "line", bars: { main: { ma: 1, buy: 1 }, mas: [5, 20, 60, 120], sub: { vol: 1 } }, day: { main: { buy: 1 }, mas: [5, 20], sub: { vol: 1 } } };
 
   // ================================================================ 화면
   // X: index.html 이 넘겨주는 도구 {relay, relayOk, jsonp, emSecid, mkt, isCn, digits, fmt, esc, ses, isOpen, prevClose, levels, days, intra, toEpoch, chartFile, big}
   function create(root, X) {
     var S = loadSet(), E = null, chart = null, PH = [], B = [], G = null, raw = null, seq = 0, tries = 0, note = "", cache = {}, timer = 0, open = false, big = false, legendAt = null, P = {}, drawKey = "", LV = null, VB = {};
     root.innerHTML = '<div class="cbar"><div class="cseg" role="group" aria-label="봉 종류">' +
-      [["1d", "1일"], ["m", "분"], ["D", "일"], ["W", "주"], ["M", "월"]].map(function (u) { return '<button type="button" data-cu="' + u[0] + '">' + u[1] + "</button>"; }).join("") + '</div><div class="cspan" id="cspan"></div><div class="cact">' +
+      [["m", "분"], ["D", "일"], ["W", "주"], ["M", "월"]].map(function (u) { return '<button type="button" data-cu="' + u[0] + '">' + u[1] + "</button>"; }).join("") + '</div><div class="cspan" id="cspan"></div><div class="cact">' +
       '<div class="cseg" role="group" aria-label="차트 모양"><button type="button" data-ct="candle">캔들</button><button type="button" data-ct="line">선</button></div>' +
-      '<button type="button" class="cbtn" data-ci aria-expanded="false">지표 <b></b></button><button type="button" class="cbtn" data-cz aria-pressed="false">크게</button></div></div>' +
+      '<button type="button" class="cbtn" data-ci aria-expanded="false">지표 <b></b></button><button type="button" class="cbtn" data-cz aria-pressed="false">크게</button></div></div><div class="cnow" hidden></div>' +
       '<div class="cwrap"><div class="cbox"></div><div class="cleg"></div><div class="cmsg" hidden></div></div><div class="cfoot"></div><div class="cind" hidden></div>';
-    var box = root.querySelector(".cbox"), wrap = root.querySelector(".cwrap"), leg = root.querySelector(".cleg"), msg = root.querySelector(".cmsg"), foot = root.querySelector(".cfoot"), ind = root.querySelector(".cind"), spanEl = root.querySelector(".cspan");
+    var box = root.querySelector(".cbox"), wrap = root.querySelector(".cwrap"), leg = root.querySelector(".cleg"), msg = root.querySelector(".cmsg"), foot = root.querySelector(".cfoot"), ind = root.querySelector(".cind"), spanEl = root.querySelector(".cspan"), nowEl = root.querySelector(".cnow");
 
     function loadSet() {
       var o = JSON.parse(JSON.stringify(DEF));
@@ -269,6 +270,14 @@
     }
     function save() { try { localStorage.setItem("radar-chart", JSON.stringify(S)); } catch (e) { /* 무시 */ } }
     function I() { return S.unit === "1d" ? S.day : S.bars; }   // 고른 지표: 1일 차트와 봉차트를 따로 기억해요
+    function U() {   // 실제로 그릴 지표. 종가만 있을 때는 종가로 계산되는 것만 그려요
+      var i = I(), m = {}, b = {}; if (!(raw && raw.lite)) return i;
+      ["ma", "bb", "env", "buy"].forEach(function (k) { if (i.main[k]) m[k] = 1; });
+      ["macd", "rsi", "dis"].forEach(function (k) { if (i.sub[k]) b[k] = 1; });
+      return { main: m, mas: i.mas, sub: b };
+    }
+    function needBar(k) { return !!(raw && raw.lite) && ["ma", "bb", "env", "buy", "macd", "rsi", "dis"].indexOf(k) < 0; }
+    function byTime() { return S.unit === "1d" || S.unit === "D" && !!(raw && raw.lite); }   // 빈 날까지 자리를 잡아 둔 차트는 봉 번호 대신 시각으로 자리를 찾아요
     function intraday() { return S.unit === "1d" || S.unit === "m"; }
     function kind() { return raw && raw.lite ? "line" : S.unit === "1d" ? S.type1 : S.type; }
     function step() { return S.unit === "m" ? S.min * 60 : kind() === "candle" ? 300 : 60; }
@@ -318,6 +327,7 @@
         return { b: reg(a.map(function (x) { t = want === "minute" ? t + x[0] * 60 : ymd(x[0]); return { t: t, o: x[1], h: x[2], l: x[3], c: x[4], v: x[5], f: x[6] }; })), src: "휴대폰 봇", at: f.at };
       });
     }
+    function denseAt(p) { var b = p.map(function (x) { return { t: Math.floor(x.t / 1000) }; }); return b[denseIdx(b)].t; }
     function lite(e, want) {   // 마지막 수단: 봇이 보낸 종가만 (선 차트)
       var p = want === "minute" ? X.intra(e) : X.days(e);
       if (want === "minute" && e.ses && e.kind !== "marketindex") {   // 마감 뒤에 처음 받은 값은 종가로 보고 마감 시각에 붙이고, 그 뒤 값은 빼요
@@ -325,7 +335,7 @@
         p = p.filter(function (x) { return x.t <= end + 59000; }); if (aft && p.length && p[p.length - 1].t < end) p.push({ t: end, v: aft.v });
       }
       if (p.length < 2) return Promise.reject(new Error("없음"));
-      return Promise.resolve({ b: p.map(function (x) { var t = Math.floor(x.t / 1000); if (want === "minute") t -= t % 60; return { t: t, o: x.v, h: x.v, l: x.v, c: x.v, v: 0 }; }).filter(function (x, i, a) { return !i || x.t > a[i - 1].t; }), src: "휴대폰 봇", lite: true });
+      return Promise.resolve({ b: p.map(function (x) { var t = Math.floor(x.t / 1000); if (want === "minute") t -= t % 60; return { t: t, o: x.v, h: x.v, l: x.v, c: x.v, v: 0 }; }).filter(function (x, i, a) { return !i || x.t > a[i - 1].t; }), src: "휴대폰 봇", lite: true, dense: want === "minute" || !p.length ? 0 : denseAt(p) });
     }
     function chain(fs) { var f = fs.shift(); return f ? f().catch(function () { return chain(fs); }) : Promise.reject(new Error("자료 없음")); }
     function get(e, want, klt, nd) {
@@ -419,10 +429,27 @@
     function wd(t) { return "일월화수목금토"[new Date(t * 1000).getUTCDay()]; }
     function longT(t) { var d = new Date(t * 1000), y = d.getUTCFullYear() + "." + (d.getUTCMonth() + 1) + "." + d.getUTCDate(); return intraday() ? md(t) + "(" + wd(t) + ") " + hm(t) : S.unit === "M" ? d.getUTCFullYear() + "." + (d.getUTCMonth() + 1) : y + "(" + wd(t) + ")" + (S.unit === "W" ? " 주" : ""); }
     function pf(v) { var d = X.digits(E); return X.fmt(v, d >= 2 && Math.abs(v) >= 10000 ? 0 : d); }
+    function wdays(a, b) { var n = 0; for (var t = a + DAY; t <= b; t += DAY) if (new Date(t * 1000).getUTCDay() % 6) n++; return n; }
+    function denseFrom() {   // 봇이 보낸 종가는 오래된 구간이 3~4일에 하나예요. 하루도 안 빠진 구간의 첫 봉 번호
+      if (intraday()) return B.length;
+      if (S.unit !== "D") { for (var k = 0; k < B.length; k++) if (B[k].t >= raw.dense) return k; return B.length; }
+      return denseIdx(B);
+    }
+    function denseIdx(b) { for (var i = b.length - 1; i > 1; i--) if (wdays(b[i - 1].t, b[i].t) >= 3 && wdays(b[i - 2].t, b[i - 1].t) >= 3) return i; return 0; }
     function calc() {
-      var c = [], h = [], l = [], v = [], m = I().main, s = I().sub, o = {};
+      var c = [], h = [], l = [], v = [], m = U().main, s = U().sub, o = {};
       B.forEach(function (b) { c.push(b.c); h.push(b.h); l.push(b.l); v.push(b.v); });
       o.c = c; o.h = h; o.l = l; o.v = v;
+      if (raw && raw.lite) {
+        var ds = denseFrom(), q = c.slice(ds), pad = function (a) { return nulls(ds).concat(a); };
+        if (m.ma) { o.ma = {}; U().mas.forEach(function (n) { o.ma[n] = pad(sma(q, n)); }); }
+        if (m.bb) { var z = bands(q, 20, 2); o.bb = { mid: pad(z.mid), up: pad(z.up), dn: pad(z.dn) }; }
+        if (m.env) o.env = pad(sma(q, 20));
+        if (s.macd) { var y = macd(q); o.macd = { line: pad(y.line), sig: pad(y.sig), hist: pad(y.hist) }; }
+        if (s.rsi) o.rsi = pad(rsi(q, 14));
+        if (s.dis) { var w = sma(q, 20); o.dis = pad(q.map(function (x, i) { return w[i] == null ? null : x / w[i] * 100; })); }
+        return o;
+      }
       if (m.ma) { o.ma = {}; I().mas.forEach(function (n) { o.ma[n] = sma(c, n); }); }
       if (m.bb) o.bb = bands(c, 20, 2);
       if (m.env) { o.env = sma(c, 20); }
@@ -443,7 +470,7 @@
     }
     function subsOn() {   // 지금 봉 종류·자료에서 보여줄 수 있는 보조 지표
       var noVol = !B.some(function (b) { return b.v > 0; });
-      return SUBS.filter(function (s) { return I().sub[s[0]] && !(noVol && (s[0] === "vol" || s[0] === "obv" || s[0] === "mfi")) && !(s[0] === "fr" && (intraday() || !B.some(function (b) { return b.f != null; }))); }).map(function (s) { return s[0]; });
+      return SUBS.filter(function (s) { return U().sub[s[0]] && !(noVol && (s[0] === "vol" || s[0] === "obv" || s[0] === "mfi")) && !(s[0] === "fr" && (intraday() || !B.some(function (b) { return b.f != null; }))); }).map(function (s) { return s[0]; });
     }
     function futureTimes(n) {   // 일목균형표 구름을 26칸 앞까지 그릴 자리
       var o = [], t = B[B.length - 1].t, gap = S.unit === "m" ? S.min * 60 : DAY, i = 0;
@@ -466,7 +493,7 @@
       if (!LW) { say("차트를 그리는 파일을 불러오지 못했어요. 새로고침해 주세요."); return; }
       var range = keep && chart ? chart.timeScale().getVisibleLogicalRange() : null, oldN = PH.n;
       if (chart) { chart.remove(); chart = null; }
-      say(""); P = {}; PH = [];
+      say(""); P = {}; PH = []; PH.unit = S.unit;
       B = build(); G = calc();
       var subs = subsOn(), hs = height(subs.length), k = kind(), d = X.digits(E), narrow = wrap.clientWidth < 560;
       box.style.height = hs[0] + "px";
@@ -490,6 +517,10 @@
         var fr = [], e1 = Math.min(E.ses[1], B[0].t + 8 * 3600);
         for (var t = B[0].t; t <= e1; t += step()) fr.push({ time: T(t) });
         P.frame = line(0, "transparent"); P.frame.setData(fr); PH.full = fr.length;
+      }
+      if (S.unit === "D" && raw.lite) {   // 건너뛴 날도 자리를 비워 둬서 날짜 간격이 고르게 보여요
+        PH.slots = []; for (var q = B[0].t; q <= B[B.length - 1].t; q += DAY) if (new Date(q * 1000).getUTCDay() % 6) PH.slots.push(q);
+        P.frame = line(0, "transparent"); P.frame.setData(PH.slots.map(function (x) { return { time: x }; })); PH.full = PH.slots.length;
       }
       var prev = S.unit === "1d" ? prevOf(raw, B) : null; PH.prev = prev;
       if (k === "line") {
@@ -548,7 +579,7 @@
     }
     function vis() {   // 지금 화면에 보이는 봉 [처음, 끝]
       var ts = chart.timeScale(), r;
-      if (S.unit === "1d") { r = ts.getVisibleRange(); return r ? [find(r.from), find(r.to)] : null; }
+      if (byTime()) { r = ts.getVisibleRange(); return r ? [find(r.from), find(r.to)] : null; }
       r = ts.getVisibleLogicalRange(); return r ? [Math.max(0, Math.ceil(r.from)), Math.min(B.length - 1, Math.floor(r.to)), Math.ceil(r.to)] : null;
     }
     function topGap() {   // 왼쪽 위 값 줄이 봉을 가리지 않게 그 높이만큼 비워요
@@ -557,6 +588,7 @@
     }
     function refOf(i) {   // 등락률의 기준: 1일은 전일 종가, 일봉의 오늘 봉은 시세에 온 공식 전일 종가, 그 밖에는 앞 봉 종가
       if (S.unit === "1d") return PH.prev;
+      if (raw && raw.lite && S.unit === "D" && i && i < B.length - 1 && wdays(B[i - 1].t, B[i].t) >= 3) return null;   // 며칠을 건너뛴 종가라 하루 등락률이 아니에요
       if (S.unit === "D" && i === B.length - 1 && E.time && E.kind !== "marketindex" && qDay() === B[i].t && X.prevClose(E)) return X.prevClose(E);
       return i ? B[i - 1].c : null;
     }
@@ -570,10 +602,21 @@
       if (q > 0 && m > q * 2.5) PH.vcap = q * 1.6;
     }
     function maCol(n) { for (var i = 0; i < MAS.length; i++) if (MAS[i][0] === n) return MAS[i][1]; return "#fff"; }
+    function backTo(mo) { var d = new Date(B[B.length - 1].t * 1000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - mo, d.getUTCDate()) / 1000; }
+    function spans() {   // 받은 자료가 앞 기간에서 이미 끝나면 그 뒤 단추는 눌러도 같은 그림이라 꺼 둬요
+      var ready = B.length > 1 && PH.unit === S.unit;
+      return SPANS[S.unit].map(function (x, i, a) { return { name: x[0], val: x[1], mo: x[2], ok: !i || !ready || B[0].t < backTo(a[i - 1][2]) - a[i - 1][2] * 4.5 * DAY }; });
+    }
+    function spanNow() { var L = spans(), k = 1; L.forEach(function (x, i) { if (x.val === S["span" + S.unit]) k = i; }); while (k > 0 && !L[k].ok) k--; return L[k]; }
     function resetView() {
-      var ts = chart.timeScale(), n = B.length, k = S.unit === "D" ? S.spanD : S.unit === "W" ? S.spanW : S.unit === "M" ? S.spanM : 0;
+      var ts = chart.timeScale(), n = B.length, k = 0;
       if (S.unit === "1d") { ts.setVisibleLogicalRange({ from: -0.5, to: Math.max(PH.full || 0, B.length) - 0.5 }); return; }
       if (S.unit === "m") k = wrap.clientWidth < 560 ? 80 : 150;
+      else {
+        var mo = spanNow().mo, a = PH.slots || B.map(function (b) { return b.t; }), f = 0; n = a.length;
+        if (mo) { var t0 = backTo(mo); while (f < n - 1 && a[f] < t0) f++; }
+        k = n - f;
+      }
       if (!k || k >= n) k = n;
       ts.setVisibleLogicalRange({ from: n - k - 0.5, to: n + (G.ichi ? 26 : Math.max(1, k * 0.02)) });
     }
@@ -614,7 +657,7 @@
     // ---------- 겹쳐 그리기: 일목 구름, 볼린저 띠, 매물대, 화면 안 최고·최저
     function overlay() {
       var req = null;
-      function xOf(i) { return S.unit === "1d" ? chart.timeScale().timeToCoordinate(T(B[i].t)) : chart.timeScale().logicalToCoordinate(i); }
+      function xOf(i) { return byTime() ? chart.timeScale().timeToCoordinate(T(B[i].t)) : chart.timeScale().logicalToCoordinate(i); }
       function yOf(v) { return P.main.priceToCoordinate(v); }
       function band(c, a, b, colA, colB) {
         var i, r = vis(); if (!r) return;
@@ -632,7 +675,7 @@
           var c = s.context, W = s.mediaSize.width, r = vis(); if (!r) return;
           if (G.bb) band(c, G.bb.up, G.bb.dn, "rgba(125,211,200,.07)", "rgba(125,211,200,.07)");
           if (G.ichi) band(c, G.ichi.a, G.ichi.b, "rgba(255,91,104,.13)", "rgba(61,149,255,.13)");
-          if (I().main.vp) {
+          if (U().main.vp) {
             var v = profile(r[0], r[1], W < 420 ? 16 : 20); if (!v) return;
             v.bins.forEach(function (q, i) {
               var y1 = yOf(v.lo + v.step * (i + 1)), y0 = yOf(v.lo + v.step * i); if (y1 == null || y0 == null || !q) return;
@@ -690,7 +733,7 @@
       var i = legendAt == null || legendAt >= B.length ? B.length - 1 : legendAt, b = B[i], ref = refOf(i), g = ref ? (b.c / ref - 1) * 100 : null, cl = g > 0 ? "up" : g < 0 ? "down" : "flat", h = "";
       function pv(v) { return '<b class="' + (ref == null || v === ref ? "flat" : v > ref ? "up" : "down") + '">' + pf(v) + "</b>"; }
       h = '<div class="cl" data-p="0"><div><span class="ct">' + longT(T(b.t)) + "</span>" + (kind() === "line" || wrap.clientWidth < 560 && legendAt == null ? pv(b.c) : "시 " + pv(b.o) + " 고 " + pv(b.h) + " 저 " + pv(b.l) + " 종 " + pv(b.c)) + (g != null ? ' <b class="' + cl + '">' + (g > 0 ? "+" : "") + X.fmt(g, 2) + "%</b>" : "") + "</div><div>";
-      if (G.ma) h += '<span class="ct">이평</span>' + I().mas.map(function (n) { return G.ma[n][i] == null ? "" : sp(n, pf(G.ma[n][i]), maCol(n)); }).join("");
+      if (G.ma) h += '<span class="ct">이평</span>' + U().mas.map(function (n) { return G.ma[n][i] == null ? "" : sp(n, pf(G.ma[n][i]), maCol(n)); }).join("");
       if (G.bb && G.bb.up[i] != null) h += sp("볼린저", pf(G.bb.up[i]) + " · " + pf(G.bb.dn[i]), "#7dd3c8");
       if (G.ichi) h += sp("전환", f0(G.ichi.conv[i]), "#ff9f5a") + sp("기준", f0(G.ichi.base[i]), "#5ad1ff");
       if (G.env && G.env[i] != null) h += sp("엔벨로프", pf(G.env[i] * 1.1) + " · " + pf(G.env[i] * 0.9), "#e0a96d");
@@ -715,16 +758,23 @@
 
     // ---------- 도구 줄 · 지표 고르기
     function bar() {
-      root.querySelectorAll("[data-cu]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-cu") === S.unit); });
-      root.querySelectorAll("[data-ct]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-ct") === kind()); b.disabled = !!(raw && raw.lite && b.getAttribute("data-ct") === "candle"); });
-      var n = MAIN.filter(function (m) { return I().main[m[0]] && (m[0] !== "buy" || E && E.buy) && (m[0] !== "vwap" || intraday()) && (m[0] !== "ichi" || S.unit !== "1d"); }).length + SUBS.filter(function (m) { return I().sub[m[0]] && (m[0] !== "fr" || !intraday() && E && E.kind === "kr_stock"); }).length, ib = root.querySelector("[data-ci]");
+      root.querySelectorAll("[data-cu]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-cu") === (S.unit === "1d" ? "m" : S.unit)); });
+      root.querySelectorAll("[data-ct]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-ct") === kind()); b.setAttribute("aria-disabled", !!(raw && raw.lite && b.getAttribute("data-ct") === "candle")); });
+      var n = MAIN.filter(function (m) { return I().main[m[0]] && (m[0] !== "buy" || E && E.buy) && (m[0] !== "vwap" || intraday()) && (m[0] !== "ichi" || S.unit !== "1d") && !needBar(m[0]); }).length + SUBS.filter(function (m) { return I().sub[m[0]] && (m[0] !== "fr" || !intraday() && E && E.kind === "kr_stock") && !needBar(m[0]); }).length, ib = root.querySelector("[data-ci]");
       ib.querySelector("b").textContent = n; ib.setAttribute("aria-expanded", open); ib.setAttribute("aria-pressed", open);
       var bb = root.querySelector("[data-cz]"); bb.textContent = big ? "작게" : "크게"; bb.setAttribute("aria-pressed", big);
       var h = "";
-      if (S.unit === "m") h = '<div class="cseg sm">' + MINS.map(function (x) { return '<button type="button" data-cm="' + x + '" aria-pressed="' + (x === S.min) + '">' + x + "분</button>"; }).join("") + "</div>";
-      else if (SPANS[S.unit]) h = '<div class="cseg sm">' + SPANS[S.unit].map(function (x) { return '<button type="button" data-cs="' + x[1] + '" aria-pressed="' + (x[1] === S["span" + S.unit]) + '">' + x[0] + "</button>"; }).join("") + "</div>";
-      else if (B.length) h = '<span class="cday">' + dayWord() + "</span>";
+      if (intraday()) h = '<div class="cseg sm">' + [0].concat(MINS).map(function (x) { return '<button type="button" data-cm="' + x + '" aria-pressed="' + (x ? S.unit === "m" && x === S.min : S.unit === "1d") + '">' + (x ? x + "분" : E && E.kind === "marketindex" ? "24시간" : "당일") + "</button>"; }).join("") + "</div>";
+      else { var sel = spanNow().val; h = '<div class="cseg sm">' + spans().map(function (x) { return '<button type="button" data-cs="' + x.val + '" aria-pressed="' + (x.val === sel) + '"' + (x.ok ? "" : ' aria-disabled="true"') + ">" + x.name + "</button>"; }).join("") + "</div>"; }
+      var w = [];
+      if (raw && B.length && S.unit === "1d") w.push(dayWord());
+      if (raw && raw.lite) w.push(liteWord());
+      nowEl.hidden = !w.length; if (nowEl.innerHTML !== w.join("<br>")) nowEl.innerHTML = w.join("<br>");
       if (spanEl.innerHTML !== h) spanEl.innerHTML = h;
+    }
+    function liteWord() {
+      var get = E.kind !== "marketindex" && noFile;
+      return '<span class="clite">' + (get ? "지금은 봇이 보낸 종가만 있어서 선으로만 그려요. S20에서 <b>radar update</b> 를 하면 캔들과 3년치가 나와요." : "지금은 종가만 받을 수 있어서 선으로만 그려요. 다른 인터넷(휴대폰 데이터)에서 열면 캔들로 보여요.") + "</span>";
     }
     function dayWord() {
       if (E.kind === "marketindex") return "최근 24시간";
@@ -733,7 +783,6 @@
     }
     function footer() {
       var w = [];
-      if (raw.lite) w.push("봇이 보낸 종가만 받아서 선으로 보여줘요. " + (noFile && E.kind !== "marketindex" ? "휴대폰에서 radar update 를 하면 캔들로 바뀌어요." : "이 인터넷에서 중계 서버가 막혀 있을 때 그래요."));
       w.push("시세 " + raw.src + (raw.at ? " " + raw.at : "") + (raw.src === "동방재부" && !intraday() && E.kind === "us_stock" ? " · 배당·분할 반영 주가" : ""));
       if (intraday()) w.push("한국 시간");
       if (PH.vcap && I().sub.vol) w.push("동시호가처럼 유난히 큰 거래량 막대는 위를 잘랐어요");
@@ -743,11 +792,11 @@
     function panel() {
       ind.hidden = !open; if (!open) return;
       function item(g, m, on, dis) { return '<label class="cit' + (dis ? " off" : "") + '"><input type="checkbox" data-c' + g + '="' + m[0] + '"' + (on ? " checked" : "") + (dis ? " disabled" : "") + '><span><b>' + m[1] + "</b><small>" + m[2] + "</small></span></label>"; }
-      var h = '<p class="cset">' + (S.unit === "1d" ? "<b>1일 차트</b>에서 볼 지표예요. 분·일·주·월봉은 따로 기억해요." : "<b>분·일·주·월봉</b>에서 볼 지표예요. 1일 차트는 따로 기억해요.") + '</p><div class="cpre"><span>한 번에 고르기</span>' + PRESETS.map(function (p, i) { return '<button type="button" class="cbtn" data-cp="' + i + '" aria-pressed="' + same(p[1]) + '">' + p[0] + "</button>"; }).join("") + '<button type="button" class="cbtn" data-cp="x">모두 끄기</button></div>';
+      var h = '<p class="cset">' + (S.unit === "1d" ? "<b>당일 차트</b>에서 볼 지표예요. 분·일·주·월봉은 따로 기억해요." : "<b>분·일·주·월봉</b>에서 볼 지표예요. 당일 차트는 따로 기억해요.") + '</p><div class="cpre"><span>한 번에 고르기</span>' + PRESETS.map(function (p, i) { return '<button type="button" class="cbtn" data-cp="' + i + '" aria-pressed="' + same(p[1]) + '">' + p[0] + "</button>"; }).join("") + '<button type="button" class="cbtn" data-cp="x">모두 끄기</button></div>';
       h += "<h4>메인 지표 <span>가격 위에 겹쳐 봐요</span></h4><div class=\"cgrid\">" + MAIN.map(function (m) {
-        var it = item("a", m, I().main[m[0]], m[0] === "buy" && !(E && E.buy) || m[0] === "ichi" && S.unit === "1d" || m[0] === "vwap" && !intraday());
+        var it = item("a", m, I().main[m[0]], m[0] === "buy" && !(E && E.buy) || m[0] === "ichi" && S.unit === "1d" || m[0] === "vwap" && !intraday() || needBar(m[0]));
         return m[0] === "ma" ? '<div class="cma">' + it + '<div class="cmas">' + MAS.map(function (x) { return '<label style="--c:' + x[1] + '"><input type="checkbox" data-cn="' + x[0] + '"' + (I().mas.indexOf(x[0]) >= 0 ? " checked" : "") + (I().main.ma ? "" : " disabled") + ">" + x[0] + "</label>"; }).join("") + "</div></div>" : it;
-      }).join("") + "</div><h4>보조 지표 <span>차트 아래에 칸을 만들어요</span></h4><div class=\"cgrid\">" + SUBS.map(function (m) { return item("b", m, I().sub[m[0]], m[0] === "fr" && (intraday() || !(E && E.kind === "kr_stock"))); }).join("") + "</div>";
+      }).join("") + "</div><h4>보조 지표 <span>차트 아래에 칸을 만들어요</span></h4><div class=\"cgrid\">" + SUBS.map(function (m) { return item("b", m, I().sub[m[0]], m[0] === "fr" && (intraday() || !(E && E.kind === "kr_stock")) || needBar(m[0])); }).join("") + "</div>";
       h += '<p class="cnote">지표는 지난 가격과 거래량을 계산한 값이라 앞날을 알려 주지는 않아요. 두세 개를 함께 보고, 뉴스·공시와 같이 판단하세요. 고른 지표는 이 기기에 저장돼요.</p>';
       ind.innerHTML = h;
     }
@@ -771,12 +820,19 @@
     }
     function visible() { return !document.hidden && root.offsetParent !== null; }
 
+    function hint() {
+      if (note) { nowEl.hidden = false; nowEl.innerHTML = '<span class="clite">' + note + "</span>" + (raw && raw.lite ? "<br>" + liteWord() : ""); note = ""; }
+      nowEl.classList.remove("flash"); void nowEl.offsetWidth; nowEl.classList.add("flash");
+    }
     root.addEventListener("click", function (ev) {
       var b = ev.target.closest("button"); if (!b) return;
       var u = b.getAttribute("data-cu");
-      if (u) { S.unit = u; save(); load(); panel(); return; }
+      if (b.getAttribute("aria-disabled") === "true") {   // 왜 안 되는지 알려줘요
+        note = b.hasAttribute("data-cs") ? "받은 자료가 " + (B.length ? Math.max(1, Math.round((B[B.length - 1].t - B[0].t) / DAY / 30.4)) + "개월치" : "모자라") + "라 " + b.textContent + " 그림은 아직 없어요." : ""; hint(); return;
+      }
+      if (u) { S.unit = u === "m" ? S.intra : u; save(); load(); panel(); return; }
       if (b.hasAttribute("data-ct")) { S[S.unit === "1d" ? "type1" : "type"] = b.getAttribute("data-ct"); save(); if (raw) draw(S.unit !== "1d"); return; }
-      if (b.hasAttribute("data-cm")) { S.min = +b.getAttribute("data-cm"); save(); load(); return; }
+      if (b.hasAttribute("data-cm")) { var mm = +b.getAttribute("data-cm"); if (mm) S.min = mm; S.unit = S.intra = mm ? "m" : "1d"; save(); load(); panel(); return; }
       if (b.hasAttribute("data-cs")) { S["span" + S.unit] = +b.getAttribute("data-cs"); save(); bar(); if (chart) resetView(); return; }
       if (b.hasAttribute("data-ci")) {
         open = !open; panel(); bar();
