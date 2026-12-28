@@ -1346,6 +1346,19 @@ def minute_bars(obj, kind="kr_stock", code=""):
     return out
 
 
+def regular_kr(bars):
+    """국내 1분봉에서 정규장(09:00~15:30)만. 네이버는 15:40부터 시간외 거래도 섞어 줘요. 15:31~39 마감 값은 15:30 봉에 합쳐요"""
+    out = []
+    for x in bars:
+        m = (x[0] + 9 * 3600) % 86400 // 60
+        if 540 <= m <= 930:
+            out.append(list(x))
+        elif 930 < m < 940 and out and x[0] - out[-1][0] < 1800:
+            y = out[-1]
+            y[2], y[3], y[4], y[5] = max(y[2], x[2]), min(y[3], x[3]), x[4], y[5] + x[5]
+    return out
+
+
 def last_session(bars):
     """마지막으로 열린 장의 봉만 (휴장일·주말이면 직전 장)"""
     i = len(bars) - 1
@@ -1357,11 +1370,19 @@ def last_session(bars):
 def fetch_minutes(tgt):
     """당일(휴장일이면 직전 장) 1분 시세 → [(epoch, 가격)]"""
     part = "index" if tgt["kind"] in ("kr_index", "world_index") else "item"
-    if tgt["kind"] in ("kr_stock", "kr_index"):
-        url = f"{NAVER_CHART}/domestic/{part}/{tgt['code']}/minute?count=500"
+    if tgt["kind"] in ("kr_stock", "kr_index"):   # 하루씩 받아요. 아직 장 전이거나 휴장일이면 그 전날로
+        bars = []
+        for back in range(10):
+            day = now().date() - timedelta(days=back)
+            if day.weekday() >= 5:
+                continue
+            bars = regular_kr(minute_bars(json.loads(naver_get(
+                f"{NAVER_CHART}/domestic/{part}/{tgt['code']}/minute?startDateTime={day:%Y%m%d}0000&endDateTime={day:%Y%m%d}2359"))))
+            if bars:
+                break
     else:
         url = f"{NAVER_CHART}/foreign/{part}/{urllib.parse.quote(tgt.get('rcode') or tgt['code'], safe='')}?periodType=day"
-    bars = minute_bars(json.loads(naver_get(url)), tgt["kind"], tgt["code"])
+        bars = minute_bars(json.loads(naver_get(url)), tgt["kind"], tgt["code"])
     if bars and isinstance(tgt.get("bars"), dict):
         m = last_session(bars)
         tgt["bars"]["m"] = [[(m[0][0] if i == 0 else x[0] - m[i - 1][0]) // 60] + x[1:] for i, x in enumerate(m)]

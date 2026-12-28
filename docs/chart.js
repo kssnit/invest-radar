@@ -206,6 +206,16 @@
     return B;
   }
 
+  function krReg(B) {   // 국내 1분봉에서 정규장(09:00~15:30)만. 15:40부터 오는 시간외 거래는 빼고, 15:31~39 마감 값은 15:30 봉에 합쳐요
+    var out = [];
+    B.forEach(function (x) {
+      var m = Math.floor((x.t + 9 * 3600) % 86400 / 60), L = out[out.length - 1];
+      if (m >= 540 && m <= 930) { out.push(x); return; }
+      if (m > 930 && m < 940 && L && x.t - L.t < 1800) { L.c = x.c; L.h = Math.max(L.h, x.h); L.l = Math.min(L.l, x.l); L.v += x.v; }
+    });
+    return out;
+  }
+
   // ================================================================ 지표 목록
   var MAS = [[5, "#f2c14e"], [20, "#ff7ac2"], [60, "#34c77b"], [120, "#b48bff"], [240, "#9fb3d6"]];
   var MAIN = [
@@ -295,6 +305,7 @@
       return X.relay(us).then(function (r) {
         var best = [];
         r.forEach(function (o) { var b = o ? want === "minute" ? naverMins(o, function (d) { return X.toEpoch(d, e); }) : naverDays(o) : []; if (b.length > best.length) best = b; });
+        if (kr && want === "minute") best = krReg(best);
         if (best.length < 2) throw new Error("없음");
         return { b: best, src: "네이버 증권" };
       });
@@ -303,8 +314,8 @@
       return X.chartFile().then(function (f) { noFile = false; return f; }, function (x) { noFile = true; throw x; }).then(function (f) {
         var r = f && f.c && f.c[e.kind + ":" + (e.code || e.symbol)], a = r && r[want === "minute" ? "m" : "d"];
         if (!a || a.length < 2) throw new Error("없음");
-        var t = 0;
-        return { b: a.map(function (x) { t = want === "minute" ? t + x[0] * 60 : ymd(x[0]); return { t: t, o: x[1], h: x[2], l: x[3], c: x[4], v: x[5], f: x[6] }; }), src: "휴대폰 봇", at: f.at };
+        var t = 0, reg = want === "minute" && X.mkt(e) === "kr" ? krReg : function (b) { return b; };
+        return { b: reg(a.map(function (x) { t = want === "minute" ? t + x[0] * 60 : ymd(x[0]); return { t: t, o: x[1], h: x[2], l: x[3], c: x[4], v: x[5], f: x[6] }; })), src: "휴대폰 봇", at: f.at };
       });
     }
     function lite(e, want) {   // 마지막 수단: 봇이 보낸 종가만 (선 차트)
@@ -801,5 +812,5 @@
     };
   }
 
-  window.RadarChart = { create: create, _calc: { sma: sma, ema: ema, wilder: wilder, bands: bands, macd: macd, rsi: rsi, stoch: stoch, obv: obv, cci: cci, dmi: dmi, mfi: mfi, ichimoku: ichimoku, psar: psar, vwap: vwap, agg: agg, group: group, weekKey: weekKey, monthKey: monthKey, naverMins: naverMins, naverDays: naverDays, emRows: emRows, emTrend: emTrend } };
+  window.RadarChart = { create: create, _calc: { sma: sma, ema: ema, wilder: wilder, bands: bands, macd: macd, rsi: rsi, stoch: stoch, obv: obv, cci: cci, dmi: dmi, mfi: mfi, ichimoku: ichimoku, psar: psar, vwap: vwap, agg: agg, group: group, weekKey: weekKey, monthKey: monthKey, naverMins: naverMins, naverDays: naverDays, emRows: emRows, emTrend: emTrend, krReg: krReg } };
 })();
