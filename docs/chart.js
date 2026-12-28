@@ -460,7 +460,7 @@
       subs.forEach(function (id, i) {
         var p = i + 1, f0 = { priceFormat: { type: "custom", minMove: 0.01, formatter: function (v) { return X.fmt(v, Math.abs(v) >= 1000 ? 0 : id === "fr" ? 2 : 1); } } }, fv = { priceFormat: { type: "custom", minMove: 1, formatter: X.big } };
         function guide(s, a) { a.forEach(function (y) { s.createPriceLine({ price: y, color: "rgba(127,147,184,.55)", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "" }); }); }
-        if (id === "vol") { P.vol = chart.addSeries(LW.HistogramSeries, Object.assign({ priceFormat: fv.priceFormat, base: 0 }, quiet), p); P.vma = line(p, "#f2c14e", 1, fv); }
+        if (id === "vol") { P.vol = chart.addSeries(LW.HistogramSeries, Object.assign({ priceFormat: fv.priceFormat, base: 0, autoscaleInfoProvider: function (orig) { var r = orig(); if (r && r.priceRange && PH.vcap) r.priceRange.maxValue = Math.min(r.priceRange.maxValue, PH.vcap); return r; } }, quiet), p); P.vma = line(p, "#f2c14e", 1, fv); }
         if (id === "macd") { var f1 = { priceFormat: { type: "custom", minMove: 0.001, formatter: function (v) { return X.fmt(v, Math.abs(v) >= 100 ? 0 : 2); } } }; P.macdH = chart.addSeries(LW.HistogramSeries, Object.assign({}, quiet, f1), p); P.macdL = line(p, "#ffb454", 1.3, f1); P.macdS = line(p, "#8fb7ff", 1.3, f1); }
         if (id === "rsi") { P.rsi = line(p, "#c79bff", 1.5, f0); guide(P.rsi, [70, 30]); }
         if (id === "sto") { P.stoK = line(p, "#ffb454", 1.3, f0); P.stoD = line(p, "#8fb7ff", 1.3, f0); guide(P.stoK, [80, 20]); }
@@ -503,6 +503,15 @@
       var lh = leg.querySelector('.cl[data-p="0"]'), ph = chart.panes()[0].getHeight();
       if (lh && ph && legendAt == null) chart.priceScale("right", 0).applyOptions({ scaleMargins: { top: Math.min(0.45, (lh.offsetHeight + 22) / ph), bottom: 0.08 } });
     }
+    function tone() {   // 현재가 이름표 색: 전일(앞 봉)보다 오르면 빨강, 내리면 파랑
+      var n = B.length, ref = S.unit === "1d" ? PH.prev : n > 1 ? B[n - 2].c : null, c = !ref || !n || B[n - 1].c === ref ? "#8a9bb8" : B[n - 1].c > ref ? UP : DN;
+      if (PH.tone !== c) { PH.tone = c; P.main.applyOptions({ priceLineColor: c }); }
+    }
+    function volCap() {   // 분봉: 동시호가처럼 한 봉만 유난히 크면 그 막대 위를 잘라서 나머지가 보이게 해요
+      PH.vcap = 0; if (!intraday() || B.length < 20) return;
+      var v = B.map(function (x) { return x.v; }).sort(function (a, b) { return a - b; }), q = v[Math.floor(v.length * 0.96)], m = v[v.length - 1];
+      if (q > 0 && m > q * 2.5) PH.vcap = q * 1.6;
+    }
     function maCol(n) { for (var i = 0; i < MAS.length; i++) if (MAS[i][0] === n) return MAS[i][1]; return "#fff"; }
     function resetView() {
       var ts = chart.timeScale(), n = B.length, k = S.unit === "D" ? S.spanD : S.unit === "W" ? S.spanW : S.unit === "M" ? S.spanM : 0;
@@ -528,7 +537,7 @@
       return o;
     }
     function setAll() {
-      P.main.setData(B.map(function (_, i) { return mainPt(i); }));
+      volCap(); P.main.setData(B.map(function (_, i) { return mainPt(i); })); tone();
       serOf().forEach(function (s) { var d = pts(s[1], s[3]); if (s[2]) d.forEach(function (p, i) { if (p.value != null) p.color = s[2](i); }); s[0].setData(d); });
     }
     function tick() {   // 시세가 바뀔 때마다 마지막 봉과 지표 끝 값만 고쳐요
@@ -538,7 +547,7 @@
       G = calc();
       try {
         for (var i = Math.min(n, B.length) - 1; i < B.length; i++) {
-          P.main.update(mainPt(i));
+          P.main.update(mainPt(i)); tone();
           serOf().forEach(function (s) { var v = s[1][i]; if (v == null || s[3]) return; var p = { time: T(B[i].t), value: v }; if (s[2]) p.color = s[2](i); s[0].update(p); });
         }
       } catch (x) { setAll(); }
@@ -662,14 +671,15 @@
     }
     function dayWord() {
       if (E.kind === "marketindex") return "최근 24시간";
-      var a = T(B[0].t), z = T(B[B.length - 1].t), d = new Date(sesDay(B) * 1000), us = X.mkt(E) === "us";
-      return (d.getUTCMonth() + 1) + "월 " + d.getUTCDate() + "일(" + wd(sesDay(B)) + ")" + (us ? " 현지" : "") + (X.isOpen(E) ? " · 장중" : " · 장 마감 · " + hm(a) + "~" + hm(z + 60 > z ? Math.min(z + 60, E.ses && E.ses[1] >= z ? E.ses[1] + KST : z + 60) : z));
+      var a = T(B[0].t), zl = B[B.length - 1].t, z = zl + step(), cap = X.mkt(E) === "kr" ? kd(B[0].t) - KST + 15.5 * 3600 : E.ses && E.ses[0] <= zl ? E.ses[1] : 0, d = new Date(sesDay(B) * 1000), us = X.mkt(E) === "us";
+      return (d.getUTCMonth() + 1) + "월 " + d.getUTCDate() + "일(" + wd(sesDay(B)) + ")" + (us ? " 현지" : "") + (X.isOpen(E) ? " · 장중" : " · 장 마감 · " + hm(a) + "~" + hm(T(cap && zl <= cap ? Math.min(z, cap) : z)));
     }
     function footer() {
       var w = [];
       if (raw.lite) w.push("봇이 보낸 종가만 받아서 선으로 보여줘요. 이 인터넷에서 중계 서버가 막혀 있을 때 그래요.");
       w.push("시세 " + raw.src + (raw.at ? " " + raw.at : "") + (raw.src === "동방재부" && !intraday() && E.type === "stock" ? " · 배당·분할 반영 주가" : ""));
       if (intraday()) w.push("한국 시간");
+      if (PH.vcap && I().sub.vol) w.push("동시호가처럼 유난히 큰 거래량 막대는 위를 잘랐어요");
       w.push(big ? "끌어서 옮기고 휠·두 손가락으로 확대해요" : "끌어서 옮기고 두 손가락으로 확대해요");
       foot.innerHTML = w.join(" · ") + ' · 차트 <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts™ © TradingView, Inc.</a>';
     }
