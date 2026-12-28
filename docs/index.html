@@ -1324,8 +1324,8 @@
       return '<div class="mg n' + Math.min(5, l.length) + '" data-g="' + (mk || "fx") + '">' + head + l.map(function (e) {
         var pts = goodIntra(e), sp = pts.length ? sparkSVG(pts, { base: e.prev, dir: dirOf(e.chg), domain: e.ses ? [e.ses[0] * 1000, e.ses[1] * 1000] : null }) : sparkSVG(dailyPts(e, "3m"), { dir: dirOf(e.chg) });
         var uv = unitView(e);
-        if (uv) return '<button type="button" class="tile" data-sym="' + esc(e.symbol) + '"><span class="t-name"><span>' + esc(e.name) + ' <em class="unit">' + uv.unit + "</em></span></span>" + pctPill(e) +
-          '<span class="t-price num' + flashCls("s:" + e.symbol, e.price) + '">' + uv.main + '</span><span class="t-abs num ref">' + uv.sub + (e._ref ? " · " + e._ref + " 종가보다" : "") + "</span>" + sp + "</button>";
+        if (uv) return '<button type="button" class="tile" data-sym="' + esc(e.symbol) + '"><span class="t-name"><span>' + esc(e.name) + ' <em class="unit">' + uv.unit + "</em></span></span>" + pctPill(e._ref ? {} : e) +
+          '<span class="t-price num' + flashCls("s:" + e.symbol, e.price) + '">' + uv.main + '</span><span class="t-abs num ref">' + uv.sub + "</span>" + sp + "</button>";
         return '<button type="button" class="tile" data-sym="' + esc(e.symbol) + '"><span class="t-name"><span>' + esc(e.name) + "</span></span>" + pctPill(e) +
           '<span class="t-price num' + flashCls("s:" + e.symbol, e.price) + '">' + fmt(e.price, digits(e)) + '</span><span class="t-abs num ' + dirOf(e.chg) + (e._ref ? " ref" : "") + '">' + (e._ref ? e._ref + " 종가보다" : e.chg == null ? "" : (e.chg > 0 ? "+" : "") + fmt(e.chg, digits(e))) + "</span>" + sp + "</button>";
       }).join("") + "</div>";
