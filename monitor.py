@@ -1380,6 +1380,8 @@ def fetch_minutes(tgt):
                 f"{NAVER_CHART}/domestic/{part}/{tgt['code']}/minute?startDateTime={day:%Y%m%d}0000&endDateTime={day:%Y%m%d}2359"))))
             if bars:
                 break
+        if not bars:
+            bars = regular_kr(minute_bars(json.loads(naver_get(f"{NAVER_CHART}/domestic/{part}/{tgt['code']}/minute?count=500"))))
     else:
         url = f"{NAVER_CHART}/foreign/{part}/{urllib.parse.quote(tgt.get('rcode') or tgt['code'], safe='')}?periodType=day"
         bars = minute_bars(json.loads(naver_get(url)), tgt["kind"], tgt["code"])
