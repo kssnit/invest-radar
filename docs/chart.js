@@ -309,7 +309,10 @@
     }
     function lite(e, want) {   // 마지막 수단: 봇이 보낸 종가만 (선 차트)
       var p = want === "minute" ? X.intra(e) : X.days(e);
-      if (want === "minute" && e.ses && e.kind !== "marketindex") p = p.filter(function (x) { return x.t / 1000 <= e.ses[1] + 59; });   // 마감 뒤 시간외 값은 빼요
+      if (want === "minute" && e.ses && e.kind !== "marketindex") {   // 마감 뒤에 처음 받은 값은 종가로 보고 마감 시각에 붙이고, 그 뒤 값은 빼요
+        var end = e.ses[1] * 1000, aft = p.filter(function (x) { return x.t > end + 59000; })[0];
+        p = p.filter(function (x) { return x.t <= end + 59000; }); if (aft && p.length && p[p.length - 1].t < end) p.push({ t: end, v: aft.v });
+      }
       if (p.length < 2) return Promise.reject(new Error("없음"));
       return Promise.resolve({ b: p.map(function (x) { var t = Math.floor(x.t / 1000); if (want === "minute") t -= t % 60; return { t: t, o: x.v, h: x.v, l: x.v, c: x.v, v: 0 }; }).filter(function (x, i, a) { return !i || x.t > a[i - 1].t; }), src: "휴대폰 봇", lite: true });
     }
@@ -357,7 +360,7 @@
       var d = r.day && !r.day.lite && r.day.b, day = sesDay(b), i;
       if (E.time && X.prevClose(E) && E.kind !== "marketindex" && qDay() === day) return X.prevClose(E);   // 지금 시세가 이 장의 것이면 시세에 온 전일 종가(권리락 기준가 포함)
       if (E.kind !== "marketindex" && d) for (i = d.length - 1; i >= 0; i--) if (d[i].t < day) return day - d[i].t < 12 * DAY ? d[i].c : X.prevClose(E);
-      return r.pk || X.prevClose(E) || b[0].o;
+      return /^FX_/.test(E.symbol) && X.prevClose(E) || r.pk || X.prevClose(E) || b[0].o;
     }
     function live(b) {   // 지금 시세를 마지막 봉에 반영 (새 분·새 날이면 봉을 하나 더 만들어요)
       if (!E || E.price == null || !b.length || !E.time) return b;
