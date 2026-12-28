@@ -1062,7 +1062,7 @@
     var rc = String(e.rc || e.code), m = /^(.+?)(?:\.(O|N|K|A))?$/.exec(rc), t = m[1].replace(/[.\-]/g, "_"), o = m[2] === "O" ? [105, 106, 107] : m[2] === "K" || m[2] === "A" ? [107, 106, 105] : [106, 105, 107];
     return o.map(function (x) { return x + "." + t; });
   }
-  var CHART_V = "224", CHART_X = {
+  var CHART_V = "225", CHART_X = {
     api: "https://api.stock.naver.com", relay: relayT, jsonp: jsonpCb, emSecid: emList, emHit: function (e, s) { EM_HIT[e.symbol] = s; },
     relayOk: function () { return !(PROXY_ERR && !PROXY_AT) && !(window.__PREVIEW_PROXY__ === ""); },   // 이 인터넷에서 중계 서버가 한 번도 안 됐으면 다른 곳부터
     mkt: mktOfEntry, digits: digits, fmt: fmt, esc: esc, isOpen: isOpen, levels: function (e) { return levelOf(e); }, prevClose: function (e) { return e.prev; },

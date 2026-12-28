@@ -329,6 +329,12 @@
     }
     function chain(fs) { var f = fs.shift(); return f ? f().catch(function () { return chain(fs); }) : Promise.reject(new Error("자료 없음")); }
     function get(e, want, klt, nd) {
+      return get0(e, want, klt, nd).then(function (r) {   // 코스피·코스닥 거래량은 '천 주' 단위로 와요 → 주로 바꿔요
+        if (e.kind === "kr_index" && !r.lite && r.b.every(function (x) { return x.v < 1e7; })) r.b.forEach(function (x) { x.v *= 1000; });
+        return r;
+      });
+    }
+    function get0(e, want, klt, nd) {
       var kr = X.mkt(e) === "kr", ok = X.relayOk(), mi = want === "minute", K = { day: 101, week: 102, month: 103, minute: klt || 1 }[want];
       var N = function () { return nv(e, want); }, M = function () { return em(e, K, mi ? (K === 1 ? 1500 : 2500) : 1500); }, R = function () { return trend(e, nd || 5); }, T = function () { return bot(e, want); }, L = function () { return lite(e, want); };
       if (kr) return chain((ok ? [N] : []).concat(!X.emSecid(e).length ? [] : mi ? [R, M] : [M], [T], ok ? [] : [N], [L]));
@@ -373,6 +379,10 @@
       if (E.kind !== "marketindex" && d) for (i = d.length - 1; i >= 0; i--) if (d[i].t < day) return day - d[i].t < 12 * DAY ? d[i].c : X.prevClose(E);
       return /^FX_/.test(E.symbol) && X.prevClose(E) || r.pk || X.prevClose(E) || b[0].o;
     }
+    function volOk(b) {   // 오늘 거래량의 단위가 지난 봉과 같은지 (평균의 40배가 넘으면 단위가 다른 것으로 봐요)
+      var a = b.slice(-21, -1), s = a.reduce(function (x, y) { return x + y.v; }, 0) / (a.length || 1);
+      return !s || E.vol < s * 40;
+    }
     function live(b) {   // 지금 시세를 마지막 봉에 반영 (새 분·새 날이면 봉을 하나 더 만들어요)
       if (!E || E.price == null || !b.length || !E.time) return b;
       var L = b[b.length - 1], p = E.price, u = S.unit, op = X.isOpen(E);
@@ -390,9 +400,9 @@
       if (new Date(day * 1000).getUTCDay() % 6 === 0 || day < L.t && key(day) !== key(L.t)) return b;
       if (key(day) === key(L.t)) {
         L.c = p; L.h = Math.max(L.h, p); L.l = Math.min(L.l, p);
-        if (u === "D") { if (E.high) L.h = Math.max(E.high, p, L.o); if (E.low) L.l = Math.min(E.low, p, L.o); if (E.vol && !raw.lite) L.v = E.vol; }
+        if (u === "D") { if (E.high) L.h = Math.max(E.high, p, L.o); if (E.low) L.l = Math.min(E.low, p, L.o); if (E.vol && !raw.lite && volOk(b)) L.v = E.vol; }
         else if (!raw.lite) { if (E.high) L.h = Math.max(L.h, E.high); if (E.low) L.l = Math.min(L.l, E.low); }
-      } else if (op || E.kind !== "marketindex") { var o0 = E.open || E.prev || p; b.push(raw.lite ? { t: day, o: p, h: p, l: p, c: p, v: 0, live: 1 } : { t: day, o: o0, h: Math.max(E.high || p, p, o0), l: Math.min(E.low || p, p, o0), c: p, v: E.vol || 0, live: 1 }); }
+      } else if (op || E.kind !== "marketindex") { var o0 = E.open || E.prev || p; b.push(raw.lite ? { t: day, o: p, h: p, l: p, c: p, v: 0, live: 1 } : { t: day, o: o0, h: Math.max(E.high || p, p, o0), l: Math.min(E.low || p, p, o0), c: p, v: volOk(b) && E.vol || 0, live: 1 }); }
       return b;
     }
     function build() {
