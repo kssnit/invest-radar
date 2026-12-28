@@ -970,7 +970,7 @@ BROWSER_UA = ("Mozilla/5.0 (Linux; Android 13; SM-G981N) AppleWebKit/537.36 "
 FIN_BRANCH, FIN_FILE = "fin", "fin.json"      # 재무 요약은 며칠에 한 번만 바뀌어서 따로 올려요
 MARKET_BRANCH = "market"
 MARKET_FILE = "market.json"
-CHART_FILE = "charts.json"          # 국내 종목 봉차트 자료 (중계 서버가 막힌 인터넷에서 대시보드가 써요)
+CHART_FILE = "charts.json"          # 종목·지수 봉차트 자료 (중계 서버가 막힌 인터넷에서 대시보드가 써요)
 CHART_SECONDS, CHART_DAYS = 600, 500  # 장중 10분마다, 일봉은 약 2년치
 MARKET_KINDS = ("kr_index", "world_index", "marketindex")
 NEWS_RSS = "https://news.google.com/rss/search"
@@ -1284,9 +1284,19 @@ def fetch_daily(tgt):
             rows.update(got)
     if not rows:
         raise RuntimeError("일봉 없음")
-    if isinstance(tgt.get("bars"), dict) and kind in ("kr_stock", "kr_index"):   # 대시보드 봉차트용
-        tgt["bars"]["d"] = [[x, _cz(rows[x][4]) or _cz(rows[x][0]), _cz(rows[x][1]), _cz(rows[x][2]), _cz(rows[x][0]), rows[x][3]] +
-                            ([rows[x][5]] if rows[x][5] is not None else []) for x in sorted(rows)[-CHART_DAYS:]]
+    if isinstance(tgt.get("bars"), dict):   # 대시보드 봉차트용
+        full = rows
+        if kind in ("world_index", "us_stock"):   # 위 자료는 다섯 달쯤이라 차트에는 두 해치를 따로 받아요
+            try:
+                end = now().date()
+                part = "index" if kind == "world_index" else "item"
+                full = parse_rows(json.loads(naver_get(
+                    f"{NAVER_CHART}/foreign/{part}/{urllib.parse.quote(tgt.get('rcode') or code, safe='')}/day?startDateTime="
+                    f"{end - timedelta(days=int(CHART_DAYS * 1.5)):%Y%m%d}0000&endDateTime={end + timedelta(days=1):%Y%m%d}2359"))) or rows
+            except Exception:  # noqa: BLE001 - 짧은 자료라도 써요
+                full = rows
+        tgt["bars"]["d"] = [[x, _cz(v[4]) or _cz(v[0]), _cz(v[1]), _cz(v[2]), _cz(v[0]), v[3]] + ([v[5]] if v[5] is not None else [])
+                            for x, v in sorted(full.items())[-CHART_DAYS:]]
     return daily_summary(rows)
 
 
@@ -1295,7 +1305,14 @@ def _cz(v):
     return int(v) if v is not None and float(v) == int(v) else v
 
 
-def minute_bars(obj):
+def _local_epoch(dg, kind, code):
+    """네이버 현지 시각(yyyymmddhhmm) → epoch. 국내 +9, 중국·홍콩 +8, 미국은 서머타임까지"""
+    t = datetime(int(dg[:4]), int(dg[4:6]), int(dg[6:8]), int(dg[8:10]), int(dg[10:12]), tzinfo=timezone.utc)
+    off = 9 if kind in ("kr_stock", "kr_index") else 8 if is_cn(code) else -4 if _us_dst(t.date()) else -5
+    return int(t.timestamp()) - off * 3600
+
+
+def minute_bars(obj, kind="kr_stock", code=""):
     """네이버 1분 시세 → [[epoch, 시가, 고가, 저가, 종가, 거래량]]. 대시보드(docs/chart.js 의 naverMins)와 같은 규칙이에요.
     시가·고가·저가가 없거나 '그날의 고가·저가'로 오면 종가로 만들고, 거래량이 하루 누적이면 1분치로 바꿔요."""
     rows = obj if isinstance(obj, list) else (obj.get("priceInfos") or [])
@@ -1304,7 +1321,7 @@ def minute_bars(obj):
         dg = _digits(r.get("localDateTime") or r.get("localDate"))
         c = _n(r.get("currentPrice")) or _n(r.get("closePrice"))
         if len(dg) >= 12 and c:
-            t = int(datetime(int(dg[:4]), int(dg[4:6]), int(dg[6:8]), int(dg[8:10]), int(dg[10:12]), tzinfo=KST).timestamp())
+            t = _local_epoch(dg, kind, code)
             got.setdefault(t, [t, _n(r.get("openPrice")), _n(r.get("highPrice")), _n(r.get("lowPrice")), c,
                                _n(r.get("accumulatedTradingVolume")) or 0])
     bars, out, day = [got[t] for t in sorted(got)], [], []
@@ -1338,9 +1355,13 @@ def last_session(bars):
 
 
 def fetch_minutes(tgt):
-    """국내 종목·지수 당일 1분 시세 → [(epoch, 가격)]"""
-    kind = "index" if tgt["kind"] == "kr_index" else "item"
-    bars = minute_bars(json.loads(naver_get(f"{NAVER_CHART}/domestic/{kind}/{tgt['code']}/minute?count=500")))
+    """당일(휴장일이면 직전 장) 1분 시세 → [(epoch, 가격)]"""
+    part = "index" if tgt["kind"] in ("kr_index", "world_index") else "item"
+    if tgt["kind"] in ("kr_stock", "kr_index"):
+        url = f"{NAVER_CHART}/domestic/{part}/{tgt['code']}/minute?count=500"
+    else:
+        url = f"{NAVER_CHART}/foreign/{part}/{urllib.parse.quote(tgt.get('rcode') or tgt['code'], safe='')}?periodType=day"
+    bars = minute_bars(json.loads(naver_get(url)), tgt["kind"], tgt["code"])
     if bars and isinstance(tgt.get("bars"), dict):
         m = last_session(bars)
         tgt["bars"]["m"] = [[(m[0][0] if i == 0 else x[0] - m[i - 1][0]) // 60] + x[1:] for i, x in enumerate(m)]
@@ -3846,7 +3867,7 @@ class Radar:
         self.market_text = None
         self.uploaded_market_text = None
         self.last_market_upload = 0.0
-        self.charts, self.chart_text, self.chart_body, self.chart_sha, self.chart_new, self.chart_at = {}, None, None, None, False, 0.0   # 봉차트 자료 {종류:코드: {"d": 일봉, "m": 1분봉}}
+        self.charts, self.chart_text, self.chart_body, self.chart_sha, self.chart_new, self.chart_at, self.chart_min = {}, None, None, None, False, 0.0, {}   # 봉차트 자료 {종류:코드: {"d": 일봉, "m": 1분봉}}
         self.market_upload_err = None
         self.last_data_upload = 0.0
         self.last_alive_upload = 0.0
@@ -4273,7 +4294,7 @@ class Radar:
                         cache["hfail"]["i:" + key] = ts
                     time.sleep(0.2)
             h = cache["h"].get(key)
-            bars = self.charts.setdefault(key, {}) if kind == "kr_stock" else None
+            bars = self.charts.setdefault(key, {})
             if (h and "v" in h and ts - h.get("at", 0) < 6 * 3600 and (bars is None or "d" in bars)) or ts - cache["hfail"].get(key, 0) < 1800 or key not in cache["q"]:
                 continue
             tgt = {"kind": kind, "code": c["code"], "bars": bars}
@@ -4295,12 +4316,12 @@ class Radar:
                     cache.get(part, {}).pop(key, None)
 
     def build_charts(self, ts, targets, payload):
-        """화면에 나오는 국내 종목·지수의 봉 자료를 한 파일로 (10분에 한 번까지만 다시 만들어요)"""
+        """화면에 나오는 종목·지수의 봉 자료를 한 파일로 (10분에 한 번까지만 다시 만들어요)"""
         ses = session_window("kr_index", ts)
         if self.chart_text and ts - self.chart_at < CHART_SECONDS and not (ses and self.chart_at < ses[1] + 60 <= ts):   # 장이 끝나면 바로
             return
-        keys = [t["kind"] + ":" + t["code"] for t in targets if t["kind"] in ("kr_stock", "kr_index")]
-        keys += ["kr_stock:" + e["code"] for e in ((payload.get("now") or {}).get("entries") or []) if e.get("kind") == "kr_stock" and e.get("code")]
+        keys = [t["kind"] + ":" + t["code"] for t in targets if t["kind"] != "marketindex"]
+        keys += [e["kind"] + ":" + e["code"] for e in ((payload.get("now") or {}).get("entries") or []) if e.get("kind") in ("kr_stock", "us_stock") and e.get("code")]
         keys = list(dict.fromkeys(keys))[:60]
         body = {k: self.charts[k] for k in keys if self.charts.get(k)}
         for k in [k for k in self.charts if k not in body and len(self.charts) > 200]:
@@ -4779,12 +4800,26 @@ class Radar:
                 except Exception:  # noqa: BLE001 - 다음에 다시
                     cache["hfail"]["i:" + key] = ts
                 time.sleep(0.2)
+            for t in targets:   # 해외 종목·지수 1분봉은 대시보드 차트에만 써요 (중국·홍콩은 네이버가 15분 늦게 줘요)
+                if t["kind"] not in ("us_stock", "world_index"):
+                    continue
+                key = t["kind"] + ":" + t["code"]
+                q, last, ses = cache["q"].get(key) or {}, self.chart_min.get(key, 0), session_window(t["kind"], ts, t["code"])
+                bars, late = self.charts.setdefault(key, {}), 1000 if is_cn(t["code"]) else 60
+                need = (q.get("status") == "OPEN" and ts - last >= CHART_SECONDS) or (ses and last < ses[1] + late <= ts) or not last
+                if need:
+                    self.chart_min[key] = ts
+                    try:
+                        fetch_minutes(dict(t, bars=bars, rcode=qcode(t) if t["kind"] == "us_stock" else ""))
+                    except Exception:  # noqa: BLE001 - 다음에 다시 (화면은 다른 곳에서도 받아요)
+                        pass
+                    time.sleep(0.2)
             # 4) 일봉 (6시간마다)
             hist_s = float(m["history_hours"]) * 3600
             for t in targets:
                 key = t["kind"] + ":" + t["code"]
                 h = cache["h"].get(key)
-                bars = self.charts.setdefault(key, {}) if t["kind"] in ("kr_stock", "kr_index") else None
+                bars = self.charts.setdefault(key, {}) if t["kind"] != "marketindex" else None
                 if (h and "v" in h and ts - h.get("at", 0) < hist_s and (bars is None or "d" in bars)) or ts - cache["hfail"].get(key, 0) < 1800:
                     continue
                 if t["kind"] == "us_stock":
@@ -5160,7 +5195,7 @@ class Radar:
         if alerts:
             self.enqueue(alerts)
         # 시세는 따로: 실패해도 공시 데이터·생존 신호 업로드는 막지 않아요
-        if (self.market_text and self.market_text != self.uploaded_market_text and ts >= self.upload_backoff_until
+        if (self.market_text and (self.market_text != self.uploaded_market_text or self.chart_new) and ts >= self.upload_backoff_until
                 and ts - self.last_market_upload >= float(self.mcfg["upload_seconds"])):
             try:
                 files = {MARKET_FILE: self.market_text}

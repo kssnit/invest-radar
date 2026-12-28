@@ -192,6 +192,20 @@
     return B;
   }
 
+  function emTrend(d) {   // 동방재부 당일(최대 5일) 1분 시세 "시각,시,종,고,저,거래량…". 장 시작 정각의 첫 줄은 시초가라 다음 봉에 합쳐요
+    var B = [], pv = null, pend = null;
+    ((d && d.data && d.data.trends) || []).forEach(function (s) {
+      var a = s.split(","), lab = Date.parse(a[0].replace(" ", "T") + ":00+08:00") / 1000, c = +a[2]; if (!(c > 0) || !lab) return;
+      var first = pv == null || lab - pv > 1800, o = +a[1] > 0 ? +a[1] : first || !B.length ? c : B[B.length - 1].c;
+      var x = { t: lab - 60, o: o, h: Math.max(+a[3] || c, o, c), l: Math.min(+a[4] || c, o, c), c: c, v: +a[5] || 0 };
+      pv = lab;
+      if (first && lab % 1800 === 0) { pend = x; return; }
+      if (pend) { x.o = pend.o; x.h = Math.max(x.h, pend.h); x.l = Math.min(x.l, pend.l); x.v += pend.v; pend = null; }
+      B.push(x);
+    });
+    return B;
+  }
+
   // ================================================================ 지표 목록
   var MAS = [[5, "#f2c14e"], [20, "#ff7ac2"], [60, "#34c77b"], [120, "#b48bff"], [240, "#9fb3d6"]];
   var MAIN = [
@@ -252,14 +266,25 @@
 
     // ---------- 자료 받기: 국내는 네이버(중계 서버), 해외는 네이버 또는 동방재부, 다 안 되면 봇이 올린 값
     function emUrl(sec, klt, n) { return "https://push2his.eastmoney.com/api/qt/stock/kline/get?fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57&fqt=1&end=20500101&secid=" + sec + "&klt=" + klt + "&lmt=" + n; }
-    function em(e, klt, n) {
+    var noFile = false;             // 봇이 아직 봉 자료를 안 올려요 (옛 버전)
+    var EM_DOWN = { k: 0, t: 0 };   // 동방재부는 자주 부르면 한동안 연결을 끊어요 → 끊기면 잠시 다른 곳만 써요
+    function emAsk(e, way, url, parse, rest) {
+      if (Date.now() < EM_DOWN[way]) return Promise.reject(new Error("쉬는 중"));
       var list = X.emSecid(e), i = 0;
-      function next(err) {
-        if (i >= list.length) return Promise.reject(err || new Error("없음"));
+      function next() {
+        if (i >= list.length) return Promise.reject(new Error("없음"));
         var s = list[i++];
-        return X.jsonp(emUrl(s, klt, n), "cb", 9000).then(function (d) { var r = emRows(d, klt); if (!r.length) return next(); if (list.length > 1) X.emHit(e, s); return { b: r, src: "동방재부", pk: num(d.data.preKPrice) }; }, next);
+        return X.jsonp(url(s), "cb", 9000).then(function (d) {
+          var r = parse(d); if (!r.length) return next();
+          if (list.length > 1) X.emHit(e, s);
+          return { b: r, src: "동방재부", pk: num(d.data.preClose || d.data.preKPrice) };
+        }, function (x) { EM_DOWN[way] = Date.now() + rest; throw x; });
       }
       return next();
+    }
+    function em(e, klt, n) { return emAsk(e, "k", function (s) { return emUrl(s, klt, n); }, function (d) { return emRows(d, klt); }, 600000); }
+    function trend(e, nd) {   // 1분 시세: 하루 또는 닷새
+      return emAsk(e, "t", function (s) { return "https://push2his.eastmoney.com/api/qt/stock/trends2/get?fields1=f1,f2,f3,f4,f5,f6,f7,f8&fields2=f51,f52,f53,f54,f55,f56,f57,f58&iscr=0&iscca=0&secid=" + s + "&ndays=" + nd; }, emTrend, 90000).then(function (r) { r.m1 = true; return r; });
     }
     function nv(e, want) {   // want: day | week | month | minute
       var kr = X.mkt(e) === "kr", idx = e.kind === "kr_index" || e.kind === "world_index", base = X.api + "/chart/" + (kr ? "domestic/" : "foreign/") + (idx ? "index/" : "item/") + encodeURIComponent(kr ? e.code || e.symbol : e.rc || e.code || e.symbol) + "/";
@@ -274,8 +299,8 @@
         return { b: best, src: "네이버 증권" };
       });
     }
-    function bot(e, want) {   // 봇이 올린 차트 파일 (국내 종목): 중계 서버가 막힌 곳에서도 봉차트를 볼 수 있어요
-      return X.chartFile().then(function (f) {
+    function bot(e, want) {   // 봇이 올린 차트 파일: 중계 서버가 막힌 곳에서도 봉차트를 볼 수 있어요
+      return X.chartFile().then(function (f) { noFile = false; return f; }, function (x) { noFile = true; throw x; }).then(function (f) {
         var r = f && f.c && f.c[e.kind + ":" + (e.code || e.symbol)], a = r && r[want === "minute" ? "m" : "d"];
         if (!a || a.length < 2) throw new Error("없음");
         var t = 0;
@@ -288,11 +313,13 @@
       return Promise.resolve({ b: p.map(function (x) { var t = Math.floor(x.t / 1000); if (want === "minute") t -= t % 60; return { t: t, o: x.v, h: x.v, l: x.v, c: x.v, v: 0 }; }).filter(function (x, i, a) { return !i || x.t > a[i - 1].t; }), src: "휴대폰 봇", lite: true });
     }
     function chain(fs) { var f = fs.shift(); return f ? f().catch(function () { return chain(fs); }) : Promise.reject(new Error("자료 없음")); }
-    function get(e, want, klt) {
-      var kr = X.mkt(e) === "kr", N = function () { return nv(e, want); }, K = { day: 101, week: 102, month: 103, minute: klt || 1 }[want], M = function () { return em(e, K, want === "minute" ? (K === 1 ? 1500 : 2500) : 1500); }, T = function () { return bot(e, want); }, L = function () { return lite(e, want); };
-      if (kr) return chain((X.relayOk() ? [N] : []).concat(X.emSecid(e).length ? [M] : [], [T], X.relayOk() ? [] : [N], [L]));
-      if (e.kind === "marketindex") return chain([M, L]);
-      return chain(want === "minute" ? [M, N, L] : X.relayOk() ? [N, M, L] : [M, N, L]);
+    function get(e, want, klt, nd) {
+      var kr = X.mkt(e) === "kr", ok = X.relayOk(), mi = want === "minute", K = { day: 101, week: 102, month: 103, minute: klt || 1 }[want];
+      var N = function () { return nv(e, want); }, M = function () { return em(e, K, mi ? (K === 1 ? 1500 : 2500) : 1500); }, R = function () { return trend(e, nd || 5); }, T = function () { return bot(e, want); }, L = function () { return lite(e, want); };
+      if (kr) return chain((ok ? [N] : []).concat(!X.emSecid(e).length ? [] : mi ? [R, M] : [M], [T], ok ? [] : [N], [L]));
+      if (e.kind === "marketindex") return chain(mi ? [R, M, L] : [M, L]);
+      if (mi) return chain((K === 1 ? [R] : [M, R]).concat(ok ? [N] : [], K === 1 ? [M] : [], [T, L]));
+      return chain((ok ? [N] : []).concat([M, T, L]));
     }
     function fetchUnit(e, u) {   // u: 1d, m1..m60, D, W, M
       if (u === "1d") return Promise.all([cached(e, "raw1"), cached(e, "D").catch(function () { return null; })]).then(function (r) { return Object.assign({}, r[0], { day: r[1] }); });
@@ -303,14 +330,14 @@
         return chain(X.mkt(e) === "kr" && !X.relayOk() ? [fromDay] : [direct, fromDay]);
       }
       var n = +u.slice(1), kr = X.mkt(e) === "kr";
-      if (kr || n === 1 || n === 3) return cached(e, "raw1").then(function (r) { return Object.assign({}, r, { b: n === 1 ? r.b : agg(r.b, n * 60) }); });
-      return get(e, "minute", n === 10 ? 5 : n).then(function (r) { return Object.assign({}, r, { b: n === 10 || r.src !== "동방재부" ? agg(r.b, n * 60) : r.b }); });
+      if (kr || n === 1 || n === 3) return cached(e, kr ? "raw1" : "raw5").then(function (r) { return Object.assign({}, r, { b: n === 1 ? r.b : agg(r.b, n * 60) }); });
+      return get(e, "minute", n === 10 ? 5 : n).then(function (r) { return Object.assign({}, r, { b: n === 10 || r.m1 || r.src !== "동방재부" ? agg(r.b, n * 60) : r.b }); });
     }
     function cached(e, u) {
       var k = e.symbol + "|" + u, c = cache[k], life = u === "D" || u === "W" || u === "M" ? 600000 : X.isOpen(e) ? 55000 : 600000;
       if (c && (c.p || Date.now() - c.at < life)) return c.p || Promise.resolve(c.r);
       c = cache[k] = { at: Date.now() };
-      c.p = (u === "raw1" ? get(e, "minute", 1) : fetchUnit(e, u)).then(function (r) { c.r = r; c.p = null; if (u === "D" && !r.lite) X.gotDays(e, r.b); return r; }, function (x) { delete cache[k]; throw x; });
+      c.p = (u === "raw1" || u === "raw5" ? get(e, "minute", 1, u === "raw1" ? 1 : 5) : fetchUnit(e, u)).then(function (r) { c.r = r; c.p = null; if (u === "D" && !r.lite) X.gotDays(e, r.b); return r; }, function (x) { delete cache[k]; throw x; });
       return c.p;
     }
 
@@ -676,8 +703,8 @@
     }
     function footer() {
       var w = [];
-      if (raw.lite) w.push("봇이 보낸 종가만 받아서 선으로 보여줘요. 이 인터넷에서 중계 서버가 막혀 있을 때 그래요.");
-      w.push("시세 " + raw.src + (raw.at ? " " + raw.at : "") + (raw.src === "동방재부" && !intraday() && E.type === "stock" ? " · 배당·분할 반영 주가" : ""));
+      if (raw.lite) w.push("봇이 보낸 종가만 받아서 선으로 보여줘요. " + (noFile && E.kind !== "marketindex" ? "휴대폰에서 radar update 를 하면 캔들로 바뀌어요." : "이 인터넷에서 중계 서버가 막혀 있을 때 그래요."));
+      w.push("시세 " + raw.src + (raw.at ? " " + raw.at : "") + (raw.src === "동방재부" && !intraday() && E.kind === "us_stock" ? " · 배당·분할 반영 주가" : ""));
       if (intraday()) w.push("한국 시간");
       if (PH.vcap && I().sub.vol) w.push("동시호가처럼 유난히 큰 거래량 막대는 위를 잘랐어요");
       w.push(big ? "끌어서 옮기고 휠·두 손가락으로 확대해요" : "끌어서 옮기고 두 손가락으로 확대해요");
@@ -709,7 +736,7 @@
         if (chart && was && was.b.length && r.lite === was.lite) { PH.raw = null; tick(); bar(); footer(); } else draw(false);
       }, function () {
         if (me !== seq) return;
-        if (!chart) { say(X.relayOk() ? "이 종목의 차트 시세를 지금은 받을 수 없어요.<br>잠시 뒤 다시 받아 볼게요." : "이 인터넷에서는 중계 서버가 막혀 있어서<br>이 차트를 받을 수 없어요. 휴대폰 데이터로 열면 보여요."); foot.innerHTML = ""; }
+        if (!chart) { say(X.relayOk() ? "이 종목의 차트 시세를 지금은 받을 수 없어요.<br>잠시 뒤 다시 받아 볼게요." : "이 인터넷에서는 중계 서버가 막혀 있어서<br>이 차트를 지금은 받을 수 없어요. 휴대폰 데이터로 열면 보여요."); foot.innerHTML = ""; }
       }).then(function () { clearTimeout(timer); timer = setTimeout(function () { if (visible()) load(); }, chart ? 60000 : Math.min(60000, 8000 * ++tries)); });
     }
     function visible() { return !document.hidden && root.offsetParent !== null; }
@@ -765,5 +792,5 @@
     };
   }
 
-  window.RadarChart = { create: create, _calc: { sma: sma, ema: ema, wilder: wilder, bands: bands, macd: macd, rsi: rsi, stoch: stoch, obv: obv, cci: cci, dmi: dmi, mfi: mfi, ichimoku: ichimoku, psar: psar, vwap: vwap, agg: agg, group: group, weekKey: weekKey, monthKey: monthKey, naverMins: naverMins, naverDays: naverDays, emRows: emRows } };
+  window.RadarChart = { create: create, _calc: { sma: sma, ema: ema, wilder: wilder, bands: bands, macd: macd, rsi: rsi, stoch: stoch, obv: obv, cci: cci, dmi: dmi, mfi: mfi, ichimoku: ichimoku, psar: psar, vwap: vwap, agg: agg, group: group, weekKey: weekKey, monthKey: monthKey, naverMins: naverMins, naverDays: naverDays, emRows: emRows, emTrend: emTrend } };
 })();
