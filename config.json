@@ -1,5 +1,5 @@
 {
- "device_name": "갤럭시 S20",
+ "device_name": "S20",
 
  "dashboard": {
   "title": "내 투자 레이더",
@@ -51,7 +51,7 @@
   "every_minutes": 2,
   "always": ["특징주"],
   "queries": ["주가 급등", "주가 급락", "수주 공급계약 주가", "목표주가 상향", "목표주가 하향",
-              "실적 발표 주가", "뉴욕증시 특징주", "미국 주식 급등", "미국 주식 급락"],
+              "실적 발표 주가", "뉴욕증시 특징주", "미국 주식 급등", "미국 주식 급락", "공습 증시"],
   "dart_all": true,
   "dart_seconds": 60,
   "exclude": []
@@ -151,27 +151,43 @@
  "event_remind_days": [7, 1, 0],
  "event_remind_hour": 8,
  "events": [
-  {
-   "name": "Indo Defence 2026",
-   "start": "2026-11-18",
-   "end": "2026-11-21",
-   "place": "인도네시아 자카르타",
-   "note": "인도네시아가 천궁-II 포대 2개 도입 검토 중 (한화시스템 레이더)"
-  },
-  {
-   "name": "LIG D&A 집행정지 인용",
-   "start": "2026-11-17",
-   "end": "2026-11-27",
-   "status": "done",
-   "place": "서울행정법원",
-   "note": "2년 입찰제한 처분 효력 정지 → 취소소송 1심 판결 선고 후 30일까지 입찰 자격 유지. 1심 선고일은 아직 미정"
-  },
-  {
-   "name": "IDEX 2027",
-   "start": "2027-01-25",
-   "end": "2027-01-29",
-   "place": "UAE 아부다비",
-   "note": "UAE가 전시 기간에 계약을 공개 발표하는 중동 최대 방산전시회"
-  }
+  {"name": "12월 결산주 배당락일", "start": "2026-12-29", "end": "2026-12-29", "kind": "증시", "note": "12월 말 기준 배당은 28일까지 산 사람이 받아요. 배당락일에는 배당만큼 주가가 낮게 시작하기 쉬워서, 떨어져 보여도 나쁜 소식이 아닐 수 있어요.", "url": "https://m.sedaily.com/article/20127818", "remind": [1, 0]},
+  {"name": "올해 마지막 국내 거래일", "start": "2026-12-30", "end": "2026-12-30", "kind": "증시", "note": "31일(목)부터 1월 3일(일)까지 국내 증시가 쉬어요. 미국 증시는 31일에 열려요.", "url": "https://m.sedaily.com/article/20127818", "remind": [1, 0]},
+  {"name": "새해 첫 거래일 · 10시 개장", "start": "2027-01-04", "end": "2027-01-04", "kind": "증시", "time": "10:00", "note": "국내 정규장이 평소보다 1시간 늦은 10시에 열고 15:30에 끝나요.", "url": "https://m.sedaily.com/article/20127818", "remind": [1, 0]},
+  {"name": "CES 2027", "start": "2027-01-06", "end": "2027-01-09", "kind": "산업", "place": "미국 라스베이거스", "note": "세계 최대 가전·IT 전시회예요. AI 반도체·로봇·자동차 발표가 많아 삼성전자·엔비디아·현대차·클로봇 소식이 나올 수 있어요.", "url": "https://www.ces.tech", "remind": [1]},
+  {"name": "삼성전자 4분기 잠정실적", "start": "2027-01-08", "end": "2027-01-08", "kind": "실적", "note": "매출과 영업이익을 먼저 알려 줘요. 반도체 이익이 시장 예상보다 많은지가 핵심이에요.", "remind": [1, 0], "tbd": true},
+  {"name": "미국 12월 고용보고서", "start": "2027-01-08", "end": "2027-01-08", "kind": "지표", "time": "22:30", "note": "일자리 수와 실업률이 나와요. 예상보다 강하면 금리가 오를 수 있고, 약하면 경기 걱정이 커질 수 있어요.", "url": "https://www.bls.gov/schedule/2027/home.htm", "remind": [1, 0]},
+  {"name": "미국 12월 소비자물가(CPI)", "start": "2027-01-13", "end": "2027-01-13", "kind": "지표", "time": "22:30", "note": "물가가 예상보다 높으면 금리 부담으로 기술주가 흔들리기 쉬워요.", "url": "https://www.bls.gov/cpi/", "remind": [1, 0]},
+  {"name": "한국은행 기준금리 결정", "start": "2027-01-14", "end": "2027-01-14", "kind": "금리", "note": "새해 첫 금융통화위원회예요. 지금 기준금리는 3.25%예요. 국내 옵션 만기일과 같은 날이라 장 막판에 흔들릴 수 있어요.", "url": "https://m.sedaily.com/article/20107758", "remind": [1, 0]},
+  {"name": "미국 증시 휴장 (마틴 루서 킹 데이)", "start": "2027-01-18", "end": "2027-01-18", "kind": "증시", "note": "이날 밤에는 미국 정규장이 열리지 않아요.", "remind": [1]},
+  {"name": "일본은행 금리 결정", "start": "2027-01-21", "end": "2027-01-22", "kind": "금리", "note": "결과는 22일 낮에 나와요. 일본 금리와 엔화가 크게 움직이면 아시아 증시도 흔들릴 수 있어요.", "url": "https://www.boj.or.jp/about/organization/policyboard/pb_geppo/data/pbgp2607e.pdf", "remind": [1]},
+  {"name": "방사청 공무원 뇌물 사건 1심 선고", "start": "2027-01-22", "end": "2027-01-22", "kind": "내 종목", "time": "10:00", "place": "수원지방법원", "note": "LIG D&A 입찰 관련 사건이에요. 법원이 보석을 허가하면 LIG D&A 임원 재판과 함께 선고하도록 날짜가 바뀔 수 있어요.", "url": "https://biz.newdaily.co.kr/site/data/html/2026/12/11/2026121150271.html", "remind": [7, 1, 0]},
+  {"name": "IDEX 2027", "start": "2027-01-25", "end": "2027-01-29", "kind": "내 종목", "place": "UAE 아부다비", "note": "UAE가 전시 기간에 계약을 공개 발표하는 중동 최대 방산전시회예요. 한화시스템·LIG D&A 소식이 나올 수 있어요.", "remind": [7, 1, 0]},
+  {"name": "존슨앤드존슨 4분기 실적", "start": "2027-01-26", "end": "2027-01-26", "kind": "실적", "time": "20:45", "note": "미국 장이 열리기 전에 나와요. 보통 올해 매출·이익 전망도 같이 나와요.", "url": "https://www.businesswire.com/news/home/20261216572140/en/Johnson-Johnson-to-Host-Investor-Conference-Call-on-Fourth-Quarter-Results", "remind": [1, 0]},
+  {"name": "미국 기준금리 결정(FOMC)", "start": "2027-01-28", "end": "2027-01-28", "kind": "금리", "time": "04:00", "note": "26~27일 회의 결과가 한국 시각 새벽에 나와요. 30분 뒤 의장 기자회견 말투에 시장이 더 크게 움직이곤 해요.", "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm", "remind": [1, 0]},
+  {"name": "중국 증시 춘절 휴장", "start": "2027-02-05", "end": "2027-02-14", "kind": "증시", "note": "중국 본토 증시가 열흘 쉬고 15일(월)에 다시 열어요. 홍콩은 8~9일에 쉬어요.", "url": "https://www.newspim.com/news/view/20261224000035", "remind": [1]},
+  {"name": "미국 1월 고용보고서", "start": "2027-02-05", "end": "2027-02-05", "kind": "지표", "time": "22:30", "note": "일자리 수와 실업률이 나와요.", "url": "https://www.bls.gov/schedule/2027/home.htm", "remind": [1, 0]},
+  {"name": "국내 증시 설 휴장", "start": "2027-02-08", "end": "2027-02-09", "kind": "증시", "note": "8일(월)·9일(화) 이틀 쉬어요. 미국 증시는 그대로 열려요.", "remind": [1, 0]},
+  {"name": "미국 1월 소비자물가(CPI)", "start": "2027-02-11", "end": "2027-02-11", "kind": "지표", "time": "22:30", "note": "물가가 예상보다 높으면 금리 부담으로 기술주가 흔들리기 쉬워요.", "url": "https://www.bls.gov/schedule/2027/home.htm", "remind": [1, 0]},
+  {"name": "미국 증시 휴장 (대통령의 날)", "start": "2027-02-15", "end": "2027-02-15", "kind": "증시", "note": "이날 밤에는 미국 정규장이 열리지 않아요.", "remind": [1]},
+  {"name": "세미콘 코리아 2027", "start": "2027-02-17", "end": "2027-02-19", "kind": "산업", "place": "서울 코엑스", "note": "국내 최대 반도체 장비·소재 전시회예요.", "remind": [1]},
+  {"name": "엔비디아 4분기 실적", "start": "2027-02-25", "end": "2027-02-25", "kind": "실적", "note": "미국 장이 끝난 뒤 나와서 한국 시각으로는 새벽이에요. 다음 분기 매출 전망이 국내 반도체주까지 움직여요.", "remind": [7, 1, 0], "tbd": true},
+  {"name": "한국은행 기준금리 결정", "start": "2027-02-25", "end": "2027-02-25", "kind": "금리", "note": "올해 성장률·물가 전망도 같이 발표해요.", "url": "https://m.sedaily.com/article/20107758", "remind": [1, 0]},
+  {"name": "국내 증시 삼일절 휴장", "start": "2027-03-01", "end": "2027-03-01", "kind": "증시", "note": "하루 쉬어요.", "remind": [1]},
+  {"name": "미국 2월 고용보고서", "start": "2027-03-05", "end": "2027-03-05", "kind": "지표", "time": "22:30", "note": "일자리 수와 실업률이 나와요.", "url": "https://www.bls.gov/schedule/2027/home.htm", "remind": [1, 0]},
+  {"name": "미국 2월 소비자물가(CPI)", "start": "2027-03-10", "end": "2027-03-10", "kind": "지표", "time": "22:30", "note": "물가가 예상보다 높으면 금리 부담으로 기술주가 흔들리기 쉬워요.", "url": "https://www.bls.gov/schedule/2027/home.htm", "remind": [1, 0]},
+  {"name": "국내 선물·옵션 동시 만기", "start": "2027-03-11", "end": "2027-03-11", "kind": "증시", "note": "석 달에 한 번 있는 날이에요. 장 막판에 큰 거래가 몰려 주가가 갑자기 흔들릴 수 있어요.", "remind": [1, 0]},
+  {"name": "미국 기준금리 결정(FOMC)", "start": "2027-03-18", "end": "2027-03-18", "kind": "금리", "time": "03:00", "note": "16~17일 회의 결과가 한국 시각 새벽에 나와요. 금리 전망표(점도표)도 같이 나와요.", "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm", "remind": [1, 0]},
+  {"name": "한국은행 기준금리 결정", "start": "2027-04-09", "end": "2027-04-09", "kind": "금리", "note": "금융통화위원회가 기준금리를 정해요.", "url": "https://m.sedaily.com/article/20107758", "remind": [1, 0]},
+  {"name": "미국 기준금리 결정(FOMC)", "start": "2027-04-29", "end": "2027-04-29", "kind": "금리", "time": "03:00", "note": "27~28일 회의 결과가 한국 시각 새벽에 나와요.", "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm", "remind": [1, 0]},
+  {"name": "한국은행 기준금리 결정", "start": "2027-05-27", "end": "2027-05-27", "kind": "금리", "note": "금융통화위원회가 기준금리를 정해요. 성장률·물가 전망도 같이 발표해요.", "url": "https://m.sedaily.com/article/20107758", "remind": [1, 0]},
+  {"name": "미국 기준금리 결정(FOMC)", "start": "2027-06-10", "end": "2027-06-10", "kind": "금리", "time": "03:00", "note": "8~9일 회의 결과가 한국 시각 새벽에 나와요. 금리 전망표(점도표)도 같이 나와요.", "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm", "remind": [1, 0]},
+  {"name": "한국은행 기준금리 결정", "start": "2027-07-15", "end": "2027-07-15", "kind": "금리", "note": "금융통화위원회가 기준금리를 정해요.", "url": "https://m.sedaily.com/article/20107758", "remind": [1, 0]},
+  {"name": "미국 기준금리 결정(FOMC)", "start": "2027-07-29", "end": "2027-07-29", "kind": "금리", "time": "03:00", "note": "27~28일 회의 결과가 한국 시각 새벽에 나와요.", "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm", "remind": [1, 0]},
+  {"name": "한국은행 기준금리 결정", "start": "2027-08-26", "end": "2027-08-26", "kind": "금리", "note": "금융통화위원회가 기준금리를 정해요. 성장률·물가 전망도 같이 발표해요.", "url": "https://m.sedaily.com/article/20107758", "remind": [1, 0]},
+  {"name": "미국 기준금리 결정(FOMC)", "start": "2027-09-16", "end": "2027-09-16", "kind": "금리", "time": "03:00", "note": "14~15일 회의 결과가 한국 시각 새벽에 나와요. 금리 전망표(점도표)도 같이 나와요.", "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm", "remind": [1, 0]},
+  {"name": "한국은행 기준금리 결정", "start": "2027-10-15", "end": "2027-10-15", "kind": "금리", "note": "금융통화위원회가 기준금리를 정해요.", "url": "https://m.sedaily.com/article/20107758", "remind": [1, 0]},
+  {"name": "미국 기준금리 결정(FOMC)", "start": "2027-11-18", "end": "2027-11-18", "kind": "금리", "time": "04:00", "note": "16~17일 회의 결과가 한국 시각 새벽에 나와요. 금리 전망표(점도표)도 같이 나와요.", "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm", "remind": [1, 0]},
+  {"name": "한국은행 기준금리 결정", "start": "2027-11-25", "end": "2027-11-25", "kind": "금리", "note": "금융통화위원회가 기준금리를 정해요. 성장률·물가 전망도 같이 발표해요.", "url": "https://m.sedaily.com/article/20107758", "remind": [1, 0]}
  ]
 }

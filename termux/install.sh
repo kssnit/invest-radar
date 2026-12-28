@@ -107,7 +107,7 @@ line
 echo "  설치 끝! 남은 일 (README 참고)"
 line
 echo "1. Termux:Boot 앱을 한 번 열었다 닫기 (재부팅 자동 실행용)"
-echo "2. 갤럭시 배터리 설정 (README 6번 '갤럭시 S20 설정')"
+echo "2. 갤럭시 배터리 설정 (README 6번 'S20 설정')"
 if [ -n "$GITHUB_REPO" ]; then
   echo "3. GitHub 저장소 Settings → Pages 켜기 (main, /docs)"
   echo "4. GitHub 저장소 Settings → Secrets 에 DISCORD_WEBHOOK_URL 등록 (멈춤 감시용)"
