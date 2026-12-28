@@ -428,7 +428,7 @@
     function md(t) { var d = new Date(t * 1000); return d.getUTCMonth() + 1 + "." + d.getUTCDate(); }
     function wd(t) { return "일월화수목금토"[new Date(t * 1000).getUTCDay()]; }
     function longT(t) { var d = new Date(t * 1000), y = d.getUTCFullYear() + "." + (d.getUTCMonth() + 1) + "." + d.getUTCDate(); return intraday() ? md(t) + "(" + wd(t) + ") " + hm(t) : S.unit === "M" ? d.getUTCFullYear() + "." + (d.getUTCMonth() + 1) : y + "(" + wd(t) + ")" + (S.unit === "W" ? " 주" : ""); }
-    function pf(v) { var d = X.digits(E); return X.fmt(v, d >= 2 && Math.abs(v) >= 10000 ? 0 : d); }
+    function pf(v) { if (!E) return ""; var d = X.digits(E); return X.fmt(v, d >= 2 && Math.abs(v) >= 10000 ? 0 : d); }
     function wdays(a, b) { var n = 0; for (var t = a + DAY; t <= b; t += DAY) if (new Date(t * 1000).getUTCDay() % 6) n++; return n; }
     function denseFrom() {   // 봇이 보낸 종가는 오래된 구간이 3~4일에 하나예요. 하루도 안 빠진 구간의 첫 봉 번호
       if (intraday()) return B.length;
@@ -671,7 +671,7 @@
       }
       function back(target) {
         target.useMediaCoordinateSpace(function (s) {
-          if (!chart || !B.length) return;
+          if (!chart || !E || !B.length) return;
           var c = s.context, W = s.mediaSize.width, r = vis(); if (!r) return;
           if (G.bb) band(c, G.bb.up, G.bb.dn, "rgba(125,211,200,.07)", "rgba(125,211,200,.07)");
           if (G.ichi) band(c, G.ichi.a, G.ichi.b, "rgba(255,91,104,.13)", "rgba(61,149,255,.13)");
@@ -688,7 +688,7 @@
       }
       function front(target) {
         target.useMediaCoordinateSpace(function (s) {
-          if (!chart || !B.length) return;
+          if (!chart || !E || !B.length) return;
           var c = s.context, W = s.mediaSize.width, r = vis(); if (!r) return;
           var a = r[0], z = r[1], hi = a, lo = a, ln = kind() === "line", i;
           if (z - a < 2) return;
@@ -729,6 +729,7 @@
     function sp(t, v, c) { return '<span><i style="color:' + c + '">' + t + "</i> " + v + "</span>"; }
     function f1(v, d) { return v == null ? "-" : X.fmt(v, d == null ? 1 : d); }
     function legend() {
+      if (!E) return;   // 닫은 뒤에 온 마우스 움직임
       if (!chart || !B.length) { leg.innerHTML = ""; return; }
       var i = legendAt == null || legendAt >= B.length ? B.length - 1 : legendAt, b = B[i], ref = refOf(i), g = ref ? (b.c / ref - 1) * 100 : null, cl = g > 0 ? "up" : g < 0 ? "down" : "flat", h = "";
       function pv(v) { return '<b class="' + (ref == null || v === ref ? "flat" : v > ref ? "up" : "down") + '">' + pf(v) + "</b>"; }
@@ -785,7 +786,7 @@
       var w = [];
       w.push("시세 " + raw.src + (raw.at ? " " + raw.at : "") + (raw.src === "동방재부" && !intraday() && E.kind === "us_stock" ? " · 배당·분할 반영 주가" : ""));
       if (intraday()) w.push("한국 시간");
-      if (PH.vcap && I().sub.vol) w.push("동시호가처럼 유난히 큰 거래량 막대는 위를 잘랐어요");
+      if (PH.vcap && I().sub.vol) w.push("유난히 큰 거래량 막대는 위를 잘랐어요");
       w.push(big ? "끌어서 옮기고 휠·두 손가락으로 확대해요" : "끌어서 옮기고 두 손가락으로 확대해요");
       foot.innerHTML = w.join(" · ") + ' · 차트 <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts™ © TradingView, Inc.</a>';
     }
