@@ -436,6 +436,7 @@
   .evl .dd { flex: none; width: 52px; align-self: center; } .tag.ek { justify-content: center; width: 100%; } .tbd { font-size: 11.5px; color: var(--warn); font-weight: 700; } .evl .ac-p { padding-left: 78px; }
   .ev-note { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--ink-2); word-break: keep-all; } .ev-meta { margin: 6px 0 0; font-size: 12.5px; color: var(--ink-3); } .ev-meta a, .b-info a { color: var(--accent-2); white-space: nowrap; }
   .evt .nm { word-break: keep-all; }
+  .t-name .unit { font-style: normal; font-weight: 700; color: var(--accent-2); margin-left: 2px; } .t-abs.ref { font-weight: 500; color: var(--ink-3); } .u-note { flex: 1 0 100%; margin: 4px 0; font-size: 12.5px; line-height: 1.55; color: var(--ink-3); word-break: keep-all; }
   .ev-more { display: block; width: 100%; height: 40px; margin-top: var(--g2); font-size: 13px; font-weight: 700; color: var(--accent-2); background: none; border: 1px solid var(--line); border-radius: var(--r); }
   .b-info dd b { color: var(--ink); } .b-info dd b.up { color: var(--up); } .b-info dd b.down { color: var(--down); }
   .c-more { margin: var(--g2) 0 0; font-size: 12.5px; line-height: 1.6; color: var(--ink-3); } .c-more b { color: var(--ink); font-weight: 650; } .ac-p .c-news { margin-top: var(--g3); } .ph4.q { margin-top: 0; display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink); }
@@ -658,6 +659,23 @@
   function fmtP(e, v) {   // 가격 (달러 $ · 홍콩달러 HK$ · 위안)
     return e.currency === "USD" ? "$" + fmt(v, digits(e)) : e.currency === "HKD" ? "HK$" + fmt(v, digits(e)) :
       e.currency === "CNY" ? fmt(v, digits(e)) + "위안" : fmt(v, digits(e));
+  }
+  // 금·유가: 국제 시세는 1온스(31.1g)·1배럴(159L)당 달러예요. 금은 1kg에 몇 원, 유가는 1배럴에 몇 달러로 보여주고 다른 단위도 같이 적어요
+  var OZ_G = 31.1034768, BBL_L = 158.987294928;
+  function won(v) {   // 155755238 → 1억 5,576만원 · 108709 → 10만 8,709원
+    if (v >= 1e8) { var m = Math.round(v / 1e4); return Math.floor(m / 1e4) + "억" + (m % 1e4 ? " " + fmt(m % 1e4, 0) + "만" : "") + "원"; }
+    v = Math.round(v); return v >= 1e4 ? Math.floor(v / 1e4) + "만" + (v % 1e4 ? " " + fmt(v % 1e4, 0) : "") + "원" : fmt(v, 0) + "원";
+  }
+  function unitView(e) {
+    var gold = e.symbol === "GCcv1" || e.symbol === "GC=F", oil = e.symbol === "CLcv1" || e.symbol === "CL=F", fx = pick1("fx"), r = fx && fx.price > 0 ? fx.price : 0, d = "$" + fmt(e.price, 2);
+    if ((!gold && !oil) || e.price == null) return null;
+    if (gold) {
+      var g = e.price * r / OZ_G;
+      return r ? { unit: "1kg", main: won(g * 1000), sub: "1온스 " + d, rows: [["1g", fmt(g, 0) + "원"], ["1돈(3.75g)", fmt(g * 3.75, 0) + "원"], ["1온스(31.1g)", d]], per: "1온스(31.1g)", rate: r, shop: "금은방 가격" } :
+        { unit: "1온스", main: d, sub: "31.1g", rows: [], per: "1온스(31.1g)" };
+    }
+    var b = e.price * r;
+    return { unit: "1배럴", main: d, sub: r ? won(b) : "159L", rows: r ? [["1배럴(159L)", won(b)], ["1L", fmt(b / BBL_L, 0) + "원"]] : [], per: "1배럴(159L)", rate: r, shop: "주유소 기름값" };
   }
   // 중국·홍콩 코드: 0700.HK · 600519.SS · 300750.SZ, 지수 .SSEC · .CSI300 · .HSI …
   var CN_IDX = { ".SSEC": 1, ".SZSC": 1, ".SZI": 1, ".CSI300": 1, ".HSI": 2, ".HSCE": 2, ".HSTECH": 2, ".STAR50": 1 };
@@ -1305,6 +1323,9 @@
       var head = '<div class="mg-h">' + iconHTML(mk || "usd", "sm") + "<b>" + esc(g) + "</b>" + (mk ? phaseChip(phaseNow(mk, l[0])) + '<span class="next">' + nextText(mk) + "</span>" : '<span class="next">평일 거의 24시간 거래</span>') + "</div>";
       return '<div class="mg n' + Math.min(5, l.length) + '" data-g="' + (mk || "fx") + '">' + head + l.map(function (e) {
         var pts = goodIntra(e), sp = pts.length ? sparkSVG(pts, { base: e.prev, dir: dirOf(e.chg), domain: e.ses ? [e.ses[0] * 1000, e.ses[1] * 1000] : null }) : sparkSVG(dailyPts(e, "3m"), { dir: dirOf(e.chg) });
+        var uv = unitView(e);
+        if (uv) return '<button type="button" class="tile" data-sym="' + esc(e.symbol) + '"><span class="t-name"><span>' + esc(e.name) + ' <em class="unit">' + uv.unit + "</em></span></span>" + pctPill(e) +
+          '<span class="t-price num' + flashCls("s:" + e.symbol, e.price) + '">' + uv.main + '</span><span class="t-abs num ref">' + uv.sub + (e._ref ? " · " + e._ref + " 종가보다" : "") + "</span>" + sp + "</button>";
         return '<button type="button" class="tile" data-sym="' + esc(e.symbol) + '"><span class="t-name"><span>' + esc(e.name) + "</span></span>" + pctPill(e) +
           '<span class="t-price num' + flashCls("s:" + e.symbol, e.price) + '">' + fmt(e.price, digits(e)) + '</span><span class="t-abs num ' + dirOf(e.chg) + (e._ref ? " ref" : "") + '">' + (e._ref ? e._ref + " 종가보다" : e.chg == null ? "" : (e.chg > 0 ? "+" : "") + fmt(e.chg, digits(e))) + "</span>" + sp + "</button>";
       }).join("") + "</div>";
@@ -1333,20 +1354,22 @@
       $("facts").innerHTML = "";
       return;
     }
-    var d = digits(e);
-    $("chName").innerHTML = (e.kind === "us_stock" ? iconHTML(isCnCode(e.code) ? "cn" : "us", "lg") : e.code ? "" : iconHTML(iconKey(e), "lg")) + "<span>" + esc(e.name + (e.code ? " · " + shortCode(e.code) : "")) + "</span>";
-    $("chPrice").textContent = fmtP(e, e.price);
+    var d = digits(e), uv = unitView(e);
+    $("chName").innerHTML = (e.kind === "us_stock" ? iconHTML(isCnCode(e.code) ? "cn" : "us", "lg") : e.code ? "" : iconHTML(iconKey(e), "lg")) + "<span>" + esc(e.name + (e.code ? " · " + shortCode(e.code) : uv ? " · " + uv.unit : "")) + "</span>";
+    $("chPrice").textContent = uv ? uv.main : fmtP(e, e.price);
     var fc = flashCls("ch:" + e.symbol, e.price);
     if (fc) { var cp = $("chPrice"); cp.classList.remove("fl-up", "fl-dn"); void cp.offsetWidth; cp.classList.add(fc.trim()); }
-    $("chChg").innerHTML = chgHTML(e) + (e._ref ? ' <small class="flat">' + e._ref + " 종가와 견준 값</small>" : "");
+    $("chChg").innerHTML = (uv && e.pct != null ? pctHTML(e) : chgHTML(e)) + (e._ref ? ' <small class="flat">' + e._ref + " 종가와 견준 값</small>" : "");
     var mk = mktOfEntry(e), w = mk ? (PH[phaseNow(mk, e._srch && mk !== "cn" ? pick1(mk === "us" ? "sp" : "ks") : e)] || PH.closed)[0] : "";
     $("chSub").textContent = [e.group || (e.code ? (e.held === false ? "미보유 " : "보유 ") + (mk === "us" ? "미국 주식" : mk === "cn" ? "중국 주식" : e.type === "etf" ? "ETF" : "종목") : ""), w,
-      e.time ? hhmm(e.time * 1000) + " 기준" : ""].filter(Boolean).join(" · ");
+      e.time ? hhmm(e.time * 1000) + " 기준" : "", uv ? "차트는 " + uv.per.replace(/\(.*/, "") + "당 달러" : ""].filter(Boolean).join(" · ");
     if (!$("sheet").hidden) needChart().then(function (c) { var x = bySym(ui.sel); if (x && !$("sheet").hidden) c.show(x); }).catch(function () { /* 안내 글을 이미 띄웠어요 */ });
     var pos = e.hi52 != null && e.lo52 != null && e.hi52 > e.lo52 ? Math.max(0, Math.min(100, (e.price - e.lo52) / (e.hi52 - e.lo52) * 100)) : null;
     function fa(t, v) { return "<div><dt>" + t + '</dt><dd class="num">' + v + "</dd></div>"; }
-    $("facts").innerHTML = fa("고가", fmt(e.high, d)) + fa("저가", fmt(e.low, d)) + fa("전일", fmt(e.prev, d)) + (e.code ? fa("거래량", bigCount(e.vol) + (e.vol20 ? " <small>20일 평균 " + bigCount(e.vol20) + "</small>" : "")) : "") +
-      (pos == null ? "" : '<div class="r52"><dt>' + rangeLabel(e) + '</dt><dd class="num">' + fmt(e.lo52, d) + '<span class="rbar"><i style="left:' + pos.toFixed(1) + '%"></i></span>' + fmt(e.hi52, d) + "</dd></div>");
+    function fd(v) { return (uv && v != null ? "$" : "") + fmt(v, d); }
+    $("facts").innerHTML = (uv ? uv.rows.map(function (x) { return fa(x[0], x[1]); }).join("")+ '<p class="u-note">차트와 아래 값은 국제 시세(' + uv.per.replace(/\(.*/, "") + "당 달러)예요." + (uv.rate ? " 원화는 지금 환율 " + fmt(uv.rate, 1) + "원으로 바꾼 값이라, 세금과 수수료가 붙는 " + uv.shop + "과 달라요." : "") + "</p>" : "") +
+      (uv && e.high == null ? "" : fa("고가", fd(e.high)) + fa("저가", fd(e.low))) + fa("전일", fd(e.prev)) + (e.code ? fa("거래량", bigCount(e.vol) + (e.vol20 ? " <small>20일 평균 " + bigCount(e.vol20) + "</small>" : "")) : "") +
+      (pos == null ? "" : '<div class="r52"><dt>' + rangeLabel(e) + '</dt><dd class="num">' + fd(e.lo52) + '<span class="rbar"><i style="left:' + pos.toFixed(1) + '%"></i></span>' + fd(e.hi52) + "</dd></div>");
   }
 
   // ---------- 요약
