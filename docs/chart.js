@@ -309,6 +309,7 @@
     }
     function lite(e, want) {   // 마지막 수단: 봇이 보낸 종가만 (선 차트)
       var p = want === "minute" ? X.intra(e) : X.days(e);
+      if (want === "minute" && e.ses && e.kind !== "marketindex") p = p.filter(function (x) { return x.t / 1000 <= e.ses[1] + 59; });   // 마감 뒤 시간외 값은 빼요
       if (p.length < 2) return Promise.reject(new Error("없음"));
       return Promise.resolve({ b: p.map(function (x) { var t = Math.floor(x.t / 1000); if (want === "minute") t -= t % 60; return { t: t, o: x.v, h: x.v, l: x.v, c: x.v, v: 0 }; }).filter(function (x, i, a) { return !i || x.t > a[i - 1].t; }), src: "휴대폰 봇", lite: true });
     }
@@ -530,8 +531,13 @@
       var lh = leg.querySelector('.cl[data-p="0"]'), ph = chart.panes()[0].getHeight();
       if (lh && ph && legendAt == null) chart.priceScale("right", 0).applyOptions({ scaleMargins: { top: Math.min(0.45, (lh.offsetHeight + 22) / ph), bottom: 0.08 } });
     }
+    function refOf(i) {   // 등락률의 기준: 1일은 전일 종가, 일봉의 오늘 봉은 시세에 온 공식 전일 종가, 그 밖에는 앞 봉 종가
+      if (S.unit === "1d") return PH.prev;
+      if (S.unit === "D" && i === B.length - 1 && E.time && E.kind !== "marketindex" && qDay() === B[i].t && X.prevClose(E)) return X.prevClose(E);
+      return i ? B[i - 1].c : null;
+    }
     function tone() {   // 현재가 이름표 색: 전일(앞 봉)보다 오르면 빨강, 내리면 파랑
-      var n = B.length, ref = S.unit === "1d" ? PH.prev : n > 1 ? B[n - 2].c : null, c = !ref || !n || B[n - 1].c === ref ? "#8a9bb8" : B[n - 1].c > ref ? UP : DN;
+      var n = B.length, ref = n ? refOf(n - 1) : null, c = !ref || !n || B[n - 1].c === ref ? "#8a9bb8" : B[n - 1].c > ref ? UP : DN;
       if (PH.tone !== c) { PH.tone = c; P.main.applyOptions({ priceLineColor: c }); }
     }
     function volCap() {   // 분봉: 동시호가처럼 한 봉만 유난히 크면 그 막대 위를 잘라서 나머지가 보이게 해요
@@ -657,7 +663,7 @@
     function f1(v, d) { return v == null ? "-" : X.fmt(v, d == null ? 1 : d); }
     function legend() {
       if (!chart || !B.length) { leg.innerHTML = ""; return; }
-      var i = legendAt == null || legendAt >= B.length ? B.length - 1 : legendAt, b = B[i], ref = S.unit === "1d" ? PH.prev : i ? B[i - 1].c : null, g = ref ? (b.c / ref - 1) * 100 : null, cl = g > 0 ? "up" : g < 0 ? "down" : "flat", h = "";
+      var i = legendAt == null || legendAt >= B.length ? B.length - 1 : legendAt, b = B[i], ref = refOf(i), g = ref ? (b.c / ref - 1) * 100 : null, cl = g > 0 ? "up" : g < 0 ? "down" : "flat", h = "";
       function pv(v) { return '<b class="' + (ref == null || v === ref ? "flat" : v > ref ? "up" : "down") + '">' + pf(v) + "</b>"; }
       h = '<div class="cl" data-p="0"><div><span class="ct">' + longT(T(b.t)) + "</span>" + (kind() === "line" || wrap.clientWidth < 560 && legendAt == null ? pv(b.c) : "시 " + pv(b.o) + " 고 " + pv(b.h) + " 저 " + pv(b.l) + " 종 " + pv(b.c)) + (g != null ? ' <b class="' + cl + '">' + (g > 0 ? "+" : "") + X.fmt(g, 2) + "%</b>" : "") + "</div><div>";
       if (G.ma) h += '<span class="ct">이평</span>' + I().mas.map(function (n) { return G.ma[n][i] == null ? "" : sp(n, pf(G.ma[n][i]), maCol(n)); }).join("");
