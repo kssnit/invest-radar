@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-29T19:09:24+09:00",
+ "saved_at": "2026-12-29T19:21:39+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -8,9 +8,9 @@
    "since": ""
   },
   "g2b": {
-   "state": "slow",
-   "message": "나라장터 응답 해석 실패: <!DOCTYPE html>\r\n<html lang=\"ko\">\r\n<head>\r\n    <meta charset=\"UTF-8\">\r\n    <meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge\">\r\n    <meta name=\"viewport\" content=\"width=device-width,…. 곧 다시 확인해요 · 마지막 정상 12/29 18:59",
-   "since": "2026-12-29T19:09+09:00"
+   "state": "fail",
+   "message": "나라장터 응답 해석 실패: <!DOCTYPE html>\r\n<html lang=\"ko\">\r\n<head>\r\n    <meta charset=\"UTF-8\">\r\n    <meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge\">\r\n    <meta name=\"viewport\" content=\"width=device-width,…. 계속 다시 확인하고 있어요 · 마지막 정상 12/29 18:59",
+   "since": "2026-12-29T19:21+09:00"
   },
   "github": {
    "state": "ok",
