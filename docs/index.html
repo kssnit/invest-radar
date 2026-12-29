@@ -2713,6 +2713,10 @@
     var df = w.dir < 0 && !w.maybe ? held.filter(function (n) { return DEF_HINT.some(function (h) { return n.indexOf(h) >= 0; }); }).sort().slice(0, 3) : [];
     return s + (df.length ? " 방산주(" + df.join(", ") + ")는 이런 소식에 오르기도 해요." : "");
   }
+  function bat(w, yes, no) {   // 받침이 있으면 yes ('공습이'), 없으면 no ('증시가'). 괄호는 빼고 봐요
+    var c = String(w).replace(/\([^)]*\)/g, "").trim().slice(-1).charCodeAt(0);
+    return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 ? yes : no;
+  }
   function briefModel() {
     var N = nowObj() || {};
     function e1(k) { var e = pick1(k); return e && !e.missing ? e : null; }
@@ -2830,7 +2834,7 @@
     var g0 = good[0], b0 = bad[0], lead = !g0 && !b0 ? "방향을 가를 만한 움직임이 아직 없어요." :
       b.tone === "좋음" ? "가장 큰 힘은 " + name1(g0) + "(+" + fmt(g0.p, 1) + ")" + (b0 ? ", 가장 큰 걱정은 " + name1(b0) + "(" + fmt(b0.p, 1) + ")" : "") + "이에요." :
       b.tone === "조심" ? "가장 큰 걱정은 " + name1(b0) + "(" + fmt(b0.p, 1) + ")" + (g0 ? ", 버티는 힘은 " + name1(g0) + "(+" + fmt(g0.p, 1) + ")" : "") + "이에요." :
-      g0 && b0 ? name1(g0) + "(+" + fmt(g0.p, 1) + ")와 " + name1(b0) + "(" + fmt(b0.p, 1) + ")가 서로 맞서 방향이 뚜렷하지 않아요." : name1(g0 || b0) + "뿐이라 방향이 뚜렷하지 않아요.";
+      g0 && b0 ? name1(g0) + "(+" + fmt(g0.p, 1) + ")" + bat(name1(g0), "과 ", "와 ") + name1(b0) + "(" + fmt(b0.p, 1) + ")" + bat(name1(b0), "이", "가") + " 서로 맞서 방향이 뚜렷하지 않아요." : name1(g0 || b0) + "뿐이라 방향이 뚜렷하지 않아요.";
     var more = [good, bad].reduce(function (a, l) { return a + l.slice(MAX).filter(function (f) { return !f.world; }).length; }, 0);
     var info = b.world.map(function (w) {
       var link = safeUrl(w.url);
