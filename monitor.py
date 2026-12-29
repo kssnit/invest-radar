@@ -43,7 +43,7 @@ try:
 except ImportError:  # 윈도우
     fcntl = None
 
-VERSION = "2.19.0-phone"
+VERSION = "2.19.1-phone"
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -1206,8 +1206,9 @@ def poll_quotes(cache, kind, codes, ts):
 def parse_marketindex(obj):
     r = obj.get("result") if isinstance(obj.get("result"), dict) else obj
     dirn = r.get("fluctuationsType")
+    # 국내 금(M04020000)은 고가·저가가 0으로 와요 → 없음으로 봐요
     return _quote(_n(r.get("calcPrice")) or _n(r.get("closePrice")), _signed(r.get("fluctuations"), dirn),
-                  _signed(r.get("fluctuationsRatio"), dirn), _n(r.get("highPrice")), _n(r.get("lowPrice")),
+                  _signed(r.get("fluctuationsRatio"), dirn), _n(r.get("highPrice")) or None, _n(r.get("lowPrice")) or None,
                   None, _epoch(r.get("localTradedAt") or ""), "OPEN" if now().weekday() < 5 else "CLOSE")
 
 
@@ -3792,7 +3793,7 @@ def market_brief(idx_entries, now_obj, ts, held_names=(), prev=None):
     world = (now_obj.get("world") or {}).get("items") or []
     wtot = sum(abs(w["p"]) for w in world)
     react = " · ".join(x for x in (f"미국 선물 {_fmt_pct(fv)}" if fv is not None else "", f"VIX {vpct:+.0f}%" if vpct is not None else "",
-                                   *(f"{nm} {_fmt_pct(v)}" for nm, v in (("유가", (fut or {}).get("oil", pct("CLcv1"))), ("금", (fut or {}).get("gold", pct("GCcv1")))) if v is not None)) if x)
+                                   *(f"{nm} {_fmt_pct(v)}" for nm, v in (("유가", (fut or {}).get("oil", pct("CLcv1"))), ("국제 금", (fut or {}).get("gold", pct("GCcv1")))) if v is not None)) if x)
     for w in world:
         eased = w["dir"] < 0 and pv <= -1
         add(w["p"] * min(1.0, 1.5 / wtot) * (0.7 if eased else 1), "세계 이슈 · " + w["label"],

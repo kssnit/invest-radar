@@ -146,7 +146,7 @@
   function naverDays(o) {
     var seen = {}, B = [];
     rowsOf(o).forEach(function (r) {
-      var d = String(r.localDate || r.localDateTime || "").replace(/\D/g, "").slice(0, 8), c = num(r.closePrice);
+      var d = String(r.localDate || r.localDateTime || r.localTradedAt || "").replace(/\D/g, "").slice(0, 8), c = num(r.closePrice);
       if (d.length !== 8 || !(c > 0) || seen[d]) return;
       seen[d] = 1;
       var op = num(r.openPrice), h = num(r.highPrice), l = num(r.lowPrice);
@@ -319,6 +319,16 @@
         return { b: best, src: "네이버 증권" };
       });
     }
+    function kgDays(e) {   // 국내 금: 네이버가 일별 종가만 줘요 (60일씩 12쪽 = 세 해쯤)
+      var us = []; for (var i = 1; i <= 12; i++) us.push("https://m.stock.naver.com/front-api/marketIndex/prices?category=metals&reutersCode=" + e.symbol + "&page=" + i + "&pageSize=60");
+      return X.relay(us).then(function (r) {
+        var seen = {}, b = [];
+        r.forEach(function (o) { if (o) naverDays(o).forEach(function (x) { if (!seen[x.t]) { seen[x.t] = 1; b.push({ t: x.t, o: x.c, h: x.c, l: x.c, c: x.c, v: 0 }); } }); });
+        b.sort(function (a, c) { return a.t - c.t; });
+        if (b.length < 20) throw new Error("없음");
+        return { b: b, src: "네이버 증권", lite: true, dense: b[0].t };
+      });
+    }
     function bot(e, want) {   // 봇이 올린 차트 파일: 중계 서버가 막힌 곳에서도 봉차트를 볼 수 있어요
       return X.chartFile().then(function (f) { noFile = false; return f; }, function (x) { noFile = true; throw x; }).then(function (f) {
         var r = f && f.c && f.c[e.kind + ":" + (e.code || e.symbol)], a = r && r[want === "minute" ? "m" : "d"];
@@ -348,6 +358,7 @@
       var kr = X.mkt(e) === "kr", ok = X.relayOk(), mi = want === "minute", K = { day: 101, week: 102, month: 103, minute: klt || 1 }[want];
       var N = function () { return nv(e, want); }, M = function () { return em(e, K, mi ? (K === 1 ? 1500 : 2500) : 1500); }, R = function () { return trend(e, nd || 5); }, T = function () { return bot(e, want); }, L = function () { return lite(e, want); };
       if (kr) return chain((ok ? [N] : []).concat(!X.emSecid(e).length ? [] : mi ? [R, M] : [M], [T], ok ? [] : [N], [L]));
+      if (X.isKg(e)) return want === "week" || want === "month" ? Promise.reject(new Error("일봉으로")) : chain(mi ? [L] : [function () { return kgDays(e); }, L]);
       if (e.kind === "marketindex") return chain(mi ? [R, M, L] : [M, L]);
       if (mi) return chain((K === 1 ? [R] : [M, R]).concat(ok ? [N] : [], K === 1 ? [M] : [], [T, L]));
       return chain((ok ? [N] : []).concat([M, T, L]));
@@ -412,7 +423,7 @@
         L.c = p; L.h = Math.max(L.h, p); L.l = Math.min(L.l, p);
         if (u === "D") { if (E.high) L.h = Math.max(E.high, p, L.o); if (E.low) L.l = Math.min(E.low, p, L.o); if (E.vol && !raw.lite && volOk(b)) L.v = E.vol; }
         else if (!raw.lite) { if (E.high) L.h = Math.max(L.h, E.high); if (E.low) L.l = Math.min(L.l, E.low); }
-      } else if (op || E.kind !== "marketindex") { var o0 = E.open || E.prev || p; b.push(raw.lite ? { t: day, o: p, h: p, l: p, c: p, v: 0, live: 1 } : { t: day, o: o0, h: Math.max(E.high || p, p, o0), l: Math.min(E.low || p, p, o0), c: p, v: volOk(b) && E.vol || 0, live: 1 }); }
+      } else if (op || E.kind !== "marketindex" || X.isKg(E)) { var o0 = E.open || E.prev || p; b.push(raw.lite ? { t: day, o: p, h: p, l: p, c: p, v: 0, live: 1 } : { t: day, o: o0, h: Math.max(E.high || p, p, o0), l: Math.min(E.low || p, p, o0), c: p, v: volOk(b) && E.vol || 0, live: 1 }); }
       return b;
     }
     function build() {
@@ -774,11 +785,12 @@
       if (spanEl.innerHTML !== h) spanEl.innerHTML = h;
     }
     function liteWord() {
+      if (X.isKg(E)) return '<span class="clite">' + (intraday() ? "네이버 국내 금 시세를 봇이 2분마다 받아 이은 선이에요." : "네이버가 국내 금은 날마다 종가만 알려 줘서 선으로 그려요.") + "</span>";
       var get = E.kind !== "marketindex" && noFile;
       return '<span class="clite">' + (get ? "지금은 봇이 보낸 종가만 있어서 선으로만 그려요. S20에서 <b>radar update</b> 를 하면 캔들과 3년치가 나와요." : "지금은 종가만 받을 수 있어서 선으로만 그려요. 다른 인터넷(휴대폰 데이터)에서 열면 캔들로 보여요.") + "</span>";
     }
     function dayWord() {
-      if (E.kind === "marketindex") return "최근 24시간";
+      if (E.kind === "marketindex" && !X.isKg(E)) return "최근 24시간";
       var a = T(B[0].t), zl = B[B.length - 1].t, z = zl + step(), cap = X.mkt(E) === "kr" ? kd(B[0].t) - KST + 15.5 * 3600 : E.ses && E.ses[0] <= zl ? E.ses[1] : 0, d = new Date(sesDay(B) * 1000), us = X.mkt(E) === "us";
       return (d.getUTCMonth() + 1) + "월 " + d.getUTCDate() + "일(" + wd(sesDay(B)) + ")" + (us ? " 현지" : "") + (X.isOpen(E) ? " · 장중" : " · 장 마감 · " + hm(a) + "~" + hm(T(cap && zl <= cap ? Math.min(z, cap) : z)));
     }
@@ -816,7 +828,7 @@
         if (chart && was && was.b.length && r.lite === was.lite) { PH.raw = null; tick(); bar(); footer(); } else draw(false);
       }, function () {
         if (me !== seq) return;
-        if (!chart) { say(X.relayOk() ? "이 종목의 차트 시세를 지금은 받을 수 없어요.<br>잠시 뒤 다시 받아 볼게요." : "이 인터넷에서는 중계 서버가 막혀 있어서<br>이 차트를 지금은 받을 수 없어요. 휴대폰 데이터로 열면 보여요."); foot.innerHTML = ""; }
+        if (!chart) { say(X.isKg(E) && intraday() ? "장중 흐름은 봇이 시세를 모은 만큼 보여줘요.<br>아직 모은 값이 없어요. <b>일 · 주 · 월</b>은 바로 볼 수 있어요." : X.relayOk() ? "이 종목의 차트 시세를 지금은 받을 수 없어요.<br>잠시 뒤 다시 받아 볼게요." : "이 인터넷에서는 중계 서버가 막혀 있어서<br>이 차트를 지금은 받을 수 없어요. 휴대폰 데이터로 열면 보여요."); foot.innerHTML = ""; }
       }).then(function () { clearTimeout(timer); timer = setTimeout(function () { if (visible()) load(); }, chart ? 60000 : Math.min(60000, 8000 * ++tries)); });
     }
     function visible() { return !document.hidden && root.offsetParent !== null; }

@@ -648,8 +648,11 @@
   function isNew(it) { var t = Date.parse(it.first_seen || ""); return !isNaN(t) && Date.now() - t < 24 * 3600 * 1000; }
 
   // ---------- 숫자
+  // 국내 금: 네이버 증권의 '국내 금'(한국거래소 금시장, 순도 99.99%, 1g에 몇 원). 네이버가 준 값과 등락률을 계산 없이 그대로 보여줘요
+  function isKg(e) { return !!e && e.symbol === "M04020000"; }
+  function kgOpen() { return krPhase(Date.now()) === "regular"; }   // 금시장도 09:00~15:30
   function digits(e) {
-    if (e.code && e.currency === "KRW") return 0;
+    if (e.code && e.currency === "KRW" || isKg(e)) return 0;
     return Math.abs(e.price || 0) >= 10 ? 2 : 3;
   }
   function fmt(v, d) {
@@ -667,6 +670,7 @@
     v = Math.round(v); return v >= 1e4 ? Math.floor(v / 1e4) + "만" + (v % 1e4 ? " " + fmt(v % 1e4, 0) : "") + "원" : fmt(v, 0) + "원";
   }
   function unitView(e) {
+    if (isKg(e)) return e.price == null ? null : { kg: 1, unit: "1g", main: fmt(e.price, 0) + "원", sub: "1돈 " + fmt(e.price * 3.75, 0) + "원", rows: [["1돈(3.75g)", fmt(e.price * 3.75, 0) + "원"], ["1kg", won(e.price * 1000)]] };
     var gold = e.symbol === "GCcv1" || e.symbol === "GC=F", oil = e.symbol === "CLcv1" || e.symbol === "CL=F", fx = pick1("fx"), r = fx && fx.price > 0 ? fx.price : 0, d = "$" + fmt(e.price, 2);
     if ((!gold && !oil) || e.price == null) return null;
     if (gold) {
@@ -728,7 +732,7 @@
       var last = out.length ? out[out.length - 1].t : 0, s0 = e.ses ? e.ses[0] * 1000 - 600000 : 0;
       L.forEach(function (p) { if (p.t > last + 1000 && p.t >= s0) out.push(p); });
     }
-    return out;
+    return isKg(e) && e.ses ? out.filter(function (p) { return p.t >= e.ses[0] * 1000 && p.t <= e.ses[1] * 1000 + 60000; }) : out;
   }
 
   // ---------- 실시간 시세 (국내 종목·ETF·코스피·코스닥: 정규장 2초마다, 프리·애프터 5초마다)
@@ -858,8 +862,8 @@
         L.src === "em" ? (late > 5 ? "동방재부 시세 · 약 " + late + "분 늦은 값이에요" : "실시간 · 2초마다 갱신 (동방재부)") : "네이버 시세라 15분 늦은 값이에요 (동방재부 연결 안 됨)";
       return;
     }
-    var ms = us ? proxyMs() : krLiveMs(), shut = e && (e.code || e.kind === "kr_index" || e.kind === "world_index") && e.ses && !isOpen(e);
-    if (sl) sl.textContent = e && e._live && (us ? pon : on) ? (shut ? "장이 닫혀 있어요 · 마지막 값 · 장이 열리면 2초마다 바뀌어요" :
+    var ms = us ? proxyMs() : krLiveMs(), shut = e && (e.code || e.kind === "kr_index" || e.kind === "world_index" || isKg(e)) && e.ses && !isOpen(e);
+    if (sl) sl.textContent = e && e._live && (us ? pon : on) ? (shut ? isKg(e) ? "금시장이 닫혀 있어요 · 마지막 종가예요 · 09:00에 다시 움직여요" : "장이 닫혀 있어요 · 마지막 값 · 장이 열리면 2초마다 바뀌어요" :
       "실시간 · " + (ms >= 15000 ? "장 밖이라 " + secWord(ms).replace(/\(장 밖\)/, "") + "마다" : Math.round(ms / 1000) + "초마다 갱신") + (us ? " (중계 서버)" : "")) :
       us ? "해외·환율은 봇이 2분마다 올린 값이에요 (최대 몇 분 늦을 수 있어요)" : "";
   }
@@ -963,7 +967,7 @@
   function miCat(e) {
     if (e.cat) return e.cat;
     var s = e.symbol || "";
-    return /^FX_/.test(s) ? "exchange" : /=RR$/.test(s) ? "bond" : /^(GC|SI|HG|PL|PA)/.test(s) ? "metals" : /^(CL|NG|BZ|HO|RB)/.test(s) ? "energy" : "exchange";
+    return /^FX_/.test(s) ? "exchange" : /=RR$/.test(s) ? "bond" : /^(GC|SI|HG|PL|PA|M0\d)/.test(s) ? "metals" : /^(CL|NG|BZ|HO|RB)/.test(s) ? "energy" : "exchange";
   }
   var PROXY_N = 0;
   function proxyPlan() {
@@ -1020,6 +1024,12 @@
           var mi = plan[i] && plan[i][1];
           if (mi) {   // 환율·원자재 한 종목
             var r = obj.result || obj, dir = r.fluctuationsType;
+            if (mi === "M04020000") {   // 국내 금: 장이 끝나면 종가 그대로 멈춰요
+              putLive(mi, { price: nnum(r.closePrice), chg: sgnd(r.fluctuations, dir), pct: sgnd(r.fluctuationsRatio, dir), high: nnum(r.highPrice) || null, low: nnum(r.lowPrice) || null,
+                st: kgOpen() && r.marketStatus !== "CLOSE" ? "OPEN" : "CLOSE", t: Date.parse(r.localTradedAt) || t });
+              got++;
+              return;
+            }
             putLive(mi, { price: nnum(r.calcPrice) || nnum(r.closePrice), chg: sgnd(r.fluctuations, dir), pct: sgnd(r.fluctuationsRatio, dir),
               high: nnum(r.highPrice), low: nnum(r.lowPrice), st: "OPEN", t: Date.parse(r.localTradedAt) || t }, true);
             got++;
@@ -1121,12 +1131,12 @@
     var rc = String(e.rc || e.code), m = /^(.+?)(?:\.(O|N|K|A))?$/.exec(rc), t = m[1].replace(/[.\-]/g, "_"), o = m[2] === "O" ? [105, 106, 107] : m[2] === "K" || m[2] === "A" ? [107, 106, 105] : [106, 105, 107];
     return o.map(function (x) { return x + "." + t; });
   }
-  var CHART_V = "227", CHART_X = {
+  var CHART_V = "228", CHART_X = {
     api: "https://api.stock.naver.com", relay: relayT, jsonp: jsonpCb, emSecid: emList, emHit: function (e, s) { EM_HIT[e.symbol] = s; },
     relayOk: function () { return !(PROXY_ERR && !PROXY_AT) && !(window.__PREVIEW_PROXY__ === ""); },   // 이 인터넷에서 중계 서버가 한 번도 안 됐으면 다른 곳부터
     mkt: mktOfEntry, digits: digits, fmt: fmt, esc: esc, isOpen: isOpen, levels: function (e) { return levelOf(e); }, prevClose: function (e) { return e.prev; },
     big: function (v) { return v == null || isNaN(v) ? "-" : !v ? "0" : v < 0 ? "-" + bigCount(-v) : bigCount(v); },
-    days: function (e) { return dailyPts(e, "1y"); }, intra: intraPts,
+    days: function (e) { return dailyPts(e, "1y"); }, intra: intraPts, isKg: isKg,
     toEpoch: function (d, e) {   // 네이버 분 시세의 현지 시각(yyyymmddhhmm) → 초
       var ds = d.slice(0, 4) + "-" + d.slice(4, 6) + "-" + d.slice(6, 8), hm = d.slice(8, 10) + ":" + d.slice(10, 12), mk = mktOfEntry(e);
       return Math.floor((mk === "us" ? nyMs(ds, hm) : Date.parse(ds + "T" + hm + ":00+0" + (mk === "kr" ? 9 : 8) + ":00")) / 1000);
@@ -1187,7 +1197,7 @@
   };
   var ICON_OF = { KOSPI: "kr", KOSDAQ: "kr", KPI200: "kr", "^KS11": "kr", "^KQ11": "kr", ".INX": "us", ".IXIC": "us", ".DJI": "us", "^GSPC": "us", "^IXIC": "us", "^DJI": "us",
     ".SSEC": "cn", ".CSI300": "cn", ".SZSC": "cn", ".HSI": "cn", ".HSCE": "cn", ".HSTECH": "cn",
-    ".SOX": "chip", "^SOX": "chip", ".VIX": "vix", "^VIX": "vix", FX_USDKRW: "usd", "KRW=X": "usd", CLcv1: "oil", "CL=F": "oil", GCcv1: "gold", "GC=F": "gold", "US10YT=RR": "bond", "^TNX": "bond" };
+    ".SOX": "chip", "^SOX": "chip", ".VIX": "vix", "^VIX": "vix", FX_USDKRW: "usd", "KRW=X": "usd", CLcv1: "oil", "CL=F": "oil", GCcv1: "gold", "GC=F": "gold", M04020000: "gold", "US10YT=RR": "bond", "^TNX": "bond" };
   function iconKey(e) {
     if (e.icon && ICONS[e.icon]) return e.icon;
     if (ICON_OF[e.symbol]) return ICON_OF[e.symbol];
@@ -1237,6 +1247,7 @@
   // 봇은 공휴일을 몰라서, 국내·미국도 화면에서 다시 계산해요 (휴장일·주말에는 직전에 열린 장)
   function fixSes() {
     entries().forEach(function (e) {
+      if (isKg(e)) { e.ses = lastSes("kr") || e.ses; if (!e.high) e.high = null; if (!e.low) e.low = null; if (!e.lo52 && e.dv) e.lo52 = Math.min.apply(null, e.dv.filter(Boolean)); return; }
       var mk = mktOfEntry(e); if (e.kind === "marketindex" || !mk) return;
       var w = lastSes(mk, e.code || e.symbol); if (w) e.ses = w;
     });
@@ -1313,14 +1324,14 @@
         "시세 불러오는 중…") + "</div>";
       return;
     }
-    var by = {}, G = ["국내", "미국", "중국", "환율·금리·원자재"], ORD = { FX_USDKRW: 0, FX_CNYKRW: 1, "US10YT=RR": 2, CLcv1: 3, GCcv1: 4 };
+    var by = {}, G = ["국내", "미국", "중국", "환율·금리·원자재"], ORD = { FX_USDKRW: 0, FX_CNYKRW: 1, "US10YT=RR": 2, CLcv1: 3, M04020000: 4, GCcv1: 5 };
     ix.forEach(function (e, i) {   // 환율·금리·원자재는 어느 나라 것이든 한 묶음으로
       var g = e.kind === "marketindex" || /^FX_/.test(e.symbol) || !marketOf(e.group) ? G[3] : e.group;
       (by[g] = by[g] || []).push([ORD[e.symbol] != null ? ORD[e.symbol] : 10 + i, e]);
     });
     $("strip").innerHTML = G.filter(function (g) { return by[g]; }).map(function (g) {
       var l = by[g].sort(function (a, b) { return a[0] - b[0]; }).map(function (x) { return x[1]; }), mk = marketOf(g);
-      var head = '<div class="mg-h">' + iconHTML(mk || "usd", "sm") + "<b>" + esc(g) + "</b>" + (mk ? phaseChip(phaseNow(mk, l[0])) + '<span class="next">' + nextText(mk) + "</span>" : '<span class="next">평일 거의 24시간 거래</span>') + "</div>";
+      var head = '<div class="mg-h">' + iconHTML(mk || "usd", "sm") + "<b>" + esc(g) + "</b>" + (mk ? phaseChip(phaseNow(mk, l[0])) + '<span class="next">' + nextText(mk) + "</span>" : '<span class="next">평일 거의 24시간 거래' + (l.some(isKg) ? " · 국내 금은 09:00~15:30" : "") + '</span>') + "</div>";
       return '<div class="mg n' + Math.min(5, l.length) + '" data-g="' + (mk || "fx") + '">' + head + l.map(function (e) {
         var pts = goodIntra(e), sp = pts.length ? sparkSVG(pts, { base: e.prev, dir: dirOf(e.chg), domain: e.ses ? [e.ses[0] * 1000, e.ses[1] * 1000] : null }) : sparkSVG(dailyPts(e, "3m"), { dir: dirOf(e.chg) });
         var uv = unitView(e);
@@ -1359,16 +1370,16 @@
     $("chPrice").textContent = uv ? uv.main : fmtP(e, e.price);
     var fc = flashCls("ch:" + e.symbol, e.price);
     if (fc) { var cp = $("chPrice"); cp.classList.remove("fl-up", "fl-dn"); void cp.offsetWidth; cp.classList.add(fc.trim()); }
-    $("chChg").innerHTML = (uv && e.pct != null ? pctHTML(e) : chgHTML(e)) + (e._ref ? ' <small class="flat">' + e._ref + " 종가와 견준 값</small>" : "");
-    var mk = mktOfEntry(e), w = mk ? (PH[phaseNow(mk, e._srch && mk !== "cn" ? pick1(mk === "us" ? "sp" : "ks") : e)] || PH.closed)[0] : "";
+    $("chChg").innerHTML = (uv && !uv.kg && e.pct != null ? pctHTML(e) : chgHTML(e)) + (e._ref ? ' <small class="flat">' + e._ref + " 종가와 견준 값</small>" : "");
+    var mk = mktOfEntry(e), w = mk ? (PH[phaseNow(mk, e._srch && mk !== "cn" ? pick1(mk === "us" ? "sp" : "ks") : e)] || PH.closed)[0] : isKg(e) ? "한국거래소 금시장 · " + (isOpen(e) ? "거래 중" : "장 마감") : "";
     $("chSub").textContent = [e.group || (e.code ? (e.held === false ? "미보유 " : "보유 ") + (mk === "us" ? "미국 주식" : mk === "cn" ? "중국 주식" : e.type === "etf" ? "ETF" : "종목") : ""), w,
-      e.time ? hhmm(e.time * 1000) + " 기준" : "", uv ? "차트는 " + uv.per.replace(/\(.*/, "") + "당 달러" : ""].filter(Boolean).join(" · ");
+      e.time ? hhmm(e.time * 1000) + " 기준" : "", uv && !uv.kg ? "차트는 " + uv.per.replace(/\(.*/, "") + "당 달러" : ""].filter(Boolean).join(" · ");
     if (!$("sheet").hidden) needChart().then(function (c) { var x = bySym(ui.sel); if (x && !$("sheet").hidden) c.show(x); }).catch(function () { /* 안내 글을 이미 띄웠어요 */ });
     var pos = e.hi52 != null && e.lo52 != null && e.hi52 > e.lo52 ? Math.max(0, Math.min(100, (e.price - e.lo52) / (e.hi52 - e.lo52) * 100)) : null;
     function fa(t, v) { return "<div><dt>" + t + '</dt><dd class="num">' + v + "</dd></div>"; }
-    function fd(v) { return (uv && v != null ? "$" : "") + fmt(v, d); }
-    $("facts").innerHTML = (uv ? uv.rows.map(function (x) { return fa(x[0], x[1]); }).join("")+ '<p class="u-note">차트와 아래 값은 국제 시세(' + uv.per.replace(/\(.*/, "") + "당 달러)예요." + (uv.rate ? " 원화는 지금 환율 " + fmt(uv.rate, 1) + "원으로 바꾼 값이라, 세금과 수수료가 붙는 " + uv.shop + "과 달라요." : "") + "</p>" : "") +
-      (uv && e.high == null ? "" : fa("고가", fd(e.high)) + fa("저가", fd(e.low))) + fa("전일", fd(e.prev)) + (e.code ? fa("거래량", bigCount(e.vol) + (e.vol20 ? " <small>20일 평균 " + bigCount(e.vol20) + "</small>" : "")) : "") +
+    function fd(v) { return uv && uv.kg ? (v ? fmt(v, 0) + "원" : "-") : (uv && v != null ? "$" : "") + fmt(v, d); }
+    $("facts").innerHTML = (uv ? uv.rows.map(function (x) { return fa(x[0], x[1]); }).join("")+ '<p class="u-note">' + (uv.kg ? "네이버 증권의 국내 금 시세예요 (한국거래소 금시장, 순도 99.99% 1g). 평일 09:00~15:30에 움직이고 그 뒤에는 종가예요. 금은방에서 살 때는 부가세와 세공비가 더 붙어요.</p>" : '차트와 아래 값은 국제 시세(' + uv.per.replace(/\(.*/, "") + "당 달러)예요." + (uv.rate ? " 원화는 지금 환율 " + fmt(uv.rate, 1) + "원으로 바꾼 값이라, 세금과 수수료가 붙는 " + uv.shop + "과 달라요." : "") + "</p>") : "") +
+      (uv && !e.high ? "" : fa("고가", fd(e.high)) + fa("저가", fd(e.low))) + fa("전일", fd(e.prev)) + (e.code ? fa("거래량", bigCount(e.vol) + (e.vol20 ? " <small>20일 평균 " + bigCount(e.vol20) + "</small>" : "")) : "") +
       (pos == null ? "" : '<div class="r52"><dt>' + rangeLabel(e) + '</dt><dd class="num">' + fd(e.lo52) + '<span class="rbar"><i style="left:' + pos.toFixed(1) + '%"></i></span>' + fd(e.hi52) + "</dd></div>");
   }
 
@@ -2737,7 +2748,7 @@
     function day1(k) { var e = e1(k); return e && e.pct != null && !e._ref ? e.pct : null; }   // 며칠 묵은 값과 견준 등락은 '지금 반응'이 아니에요
     // 세계 이슈(전쟁·공습·휴전…): 봇이 기사 제목에서 찾아 보내요. 합쳐서 ±1.5 까지, VIX 가 이미 크게 뛰었으면 70%만 (같은 불안을 두 번 세지 않게)
     var W = ((N.world && N.world.items) || []).filter(function (w) { return w && w.p; }), wt = W.reduce(function (a, w) { return a + Math.abs(w.p); }, 0);
-    var react = [fut ? ["미국 선물", fut.v] : 0, ["VIX", pc("vix"), 0], ["유가", day1("oil")], ["금", day1("gold")]].filter(function (x) { return x && x[1] != null; })
+    var react = [fut ? ["미국 선물", fut.v] : 0, ["VIX", pc("vix"), 0], ["유가", day1("oil")], ["국제 금", COM.GCcv1 && Date.now() - COM.GCcv1.at < 3600000 ? COM.GCcv1.pct : day1("gold")]].filter(function (x) { return x && x[1] != null; })
       .map(function (x) { return x[0] + " " + (x[1] > 0 ? "+" : "") + fmt(x[1], x[2] == null ? 1 : x[2]) + "%"; }).join(" · ");
     W.forEach(function (w, i) {
       var eased = w.dir < 0 && pv <= -1;

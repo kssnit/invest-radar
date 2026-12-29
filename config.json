@@ -129,7 +129,7 @@
    {"name": "위안/원", "symbol": "FX_CNYKRW", "kind": "marketindex", "category": "exchange", "group": "중국"},
    {"name": "달러/원", "symbol": "FX_USDKRW", "kind": "marketindex", "category": "exchange", "group": "환율·원자재"},
    {"name": "WTI 유가", "symbol": "CLcv1", "kind": "marketindex", "category": "energy", "group": "환율·원자재"},
-   {"name": "국제 금", "symbol": "GCcv1", "kind": "marketindex", "category": "metals", "group": "환율·원자재"},
+   {"name": "국내 금", "symbol": "M04020000", "kind": "marketindex", "category": "metals", "group": "환율·원자재"},
    {"name": "미국채 10년", "symbol": "US10YT=RR", "kind": "marketindex", "category": "bond", "group": "환율·원자재"}
   ]
  },
