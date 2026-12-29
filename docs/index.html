@@ -660,7 +660,7 @@
     return e.currency === "USD" ? "$" + fmt(v, digits(e)) : e.currency === "HKD" ? "HK$" + fmt(v, digits(e)) :
       e.currency === "CNY" ? fmt(v, digits(e)) + "위안" : fmt(v, digits(e));
   }
-  // 금·유가: 국제 시세는 1온스(31.1g)·1배럴(159L)당 달러예요. 금은 1kg에 몇 원, 유가는 1배럴에 몇 달러로 보여주고 다른 단위도 같이 적어요
+  // 금·유가: 국제 시세는 1온스(31.1g)·1배럴(159L)당 달러예요. 금은 1g에 몇 원, 유가는 1배럴에 몇 달러로 보여주고 다른 단위도 같이 적어요
   var OZ_G = 31.1034768, BBL_L = 158.987294928;
   function won(v) {   // 155755238 → 1억 5,576만원 · 108709 → 10만 8,709원
     if (v >= 1e8) { var m = Math.round(v / 1e4); return Math.floor(m / 1e4) + "억" + (m % 1e4 ? " " + fmt(m % 1e4, 0) + "만" : "") + "원"; }
@@ -671,7 +671,7 @@
     if ((!gold && !oil) || e.price == null) return null;
     if (gold) {
       var g = e.price * r / OZ_G;
-      return r ? { unit: "1kg", main: won(g * 1000), sub: "1온스 " + d, rows: [["1g", fmt(g, 0) + "원"], ["1돈(3.75g)", fmt(g * 3.75, 0) + "원"], ["1온스(31.1g)", d]], per: "1온스(31.1g)", rate: r, shop: "금은방 가격" } :
+      return r ? { unit: "1g", main: fmt(g, 0) + "원", sub: "1온스 " + d, rows: [["1돈(3.75g)", fmt(g * 3.75, 0) + "원"], ["1kg", won(g * 1000)], ["1온스(31.1g)", d]], per: "1온스(31.1g)", rate: r, shop: "금은방 가격" } :
         { unit: "1온스", main: d, sub: "31.1g", rows: [], per: "1온스(31.1g)" };
     }
     var b = e.price * r;
