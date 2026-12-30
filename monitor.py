@@ -43,7 +43,7 @@ try:
 except ImportError:  # 윈도우
     fcntl = None
 
-VERSION = "2.21.1-phone"
+VERSION = "2.22.0-phone"
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -55,6 +55,7 @@ LOG_PATH = os.path.join(ROOT, "logs", "bot.log")
 ENV_PATH = os.path.join(ROOT, ".env")
 MARKET_CACHE_PATH = os.path.join(ROOT, "state", "market_cache.json")
 KR_NAMES_PATH = os.path.join(ROOT, "state", "kr_names.json")  # 국내 상장사 이름표 (일주일에 한 번 DART 에서)
+FLOW_PATH = os.path.join(ROOT, "state", "flow.json")          # 외국인·기관·개인 수급 기록
 FIN_PATH = os.path.join(ROOT, "state", "fin.json")            # 재무제표 요약 (국내 DART · 미국 SEC)
 KAKAO_TOKEN_PATH = os.path.join(ROOT, "state", "kakao_token.json")  # 휴대폰에만 저장 (GitHub 에 안 올려요)
 KAKAO_AUTH = "https://kauth.kakao.com/oauth"
@@ -414,6 +415,18 @@ def dart_special(name):
 
 
 _DART_SIDE = re.compile(r"정정|첨부추가|종속회사|자회사")      # 전에 낸 공시를 고친 것, 자회사의 일은 이 회사의 새 호재·악재로 치지 않아요
+
+
+def parse_flow(obj):
+    """네이버 종목 수급 → {날짜: [개인, 외국인, 기관 순매수(주), 종가, 거래량]}"""
+    rows = obj if isinstance(obj, list) else (obj or {}).get("dealTrendInfos") or []
+    out = {}
+    for x in rows:
+        d = re.sub(r"\D", "", str((x or {}).get("bizdate") or ""))
+        v = [_n(x.get(k)) for k in ("individualPureBuyQuant", "foreignerPureBuyQuant", "organPureBuyQuant", "closePrice", "accumulatedTradingVolume")]
+        if len(d) == 8 and v[3] and (v[1] is not None or v[2] is not None):
+            out[d] = [None if a is None else int(a) for a in v]
+    return out
 
 
 def dart_fix(items):
@@ -990,6 +1003,7 @@ NAVER_CHART = "https://api.stock.naver.com/chart"
 NAVER_SISE = "https://api.finance.naver.com/siseJson.naver"
 BROWSER_UA = ("Mozilla/5.0 (Linux; Android 13; SM-G981N) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36")
+FLOW_BRANCH, FLOW_FILE = "flow", "flow.json"    # 외국인·기관·개인 수급 기록. 신호로 쓸 만한지 시험하려고 모아요
 FIN_BRANCH, FIN_FILE = "fin", "fin.json"      # 재무 요약은 며칠에 한 번만 바뀌어서 따로 올려요
 MARKET_BRANCH = "market"
 MARKET_FILE = "market.json"
@@ -1785,7 +1799,7 @@ def _money(v, cur):
 SENT_KR = {"hot3": (-12, "심리 과열", -1.9, 43), "hot2": (-8, "심리 과열", -1.3, 45), "hot1": (-3, "심리 뜨거움", -0.7, 46),
            "cold": (6, "심리 바닥권", 0.9, 51), "turn3": (-20, "거래 과열", -2.9, 35), "turn2": (-12, "거래 과열", -1.4, 39),
            "turn1": (-5, "거래 늘어남", -0.4, 44), "surge": (-6, "급등 캔들", -2.6, 39), "brk": (-5, "돌파 추격 주의", -1.7, 43),
-           "dist": (4, "매물 소화", 0.8, 55)}
+           "gapup": (-4, "높게 시작", -0.4, 45), "dist": (4, "매물 소화", 0.8, 55)}
 SENT_US = {"deep": (6, "많이 빠진 뒤", 1.5, 56)}
 
 
@@ -1837,10 +1851,23 @@ def chart_read(h, q, kind, code):
         up = sum(v for v, a, b in zip(vs[-20:], closes[-20:], closes[-21:-1]) if a > b)
         dn = sum(v for v, a, b in zip(vs[-20:], closes[-20:], closes[-21:-1]) if a < b)
         out["ob"] = (up - dn) / (up + dn) if up + dn else 0.0
+    if kind == "kr_stock" and len(closes) >= 3 and today == days[-1] and (q or {}).get("open") and closes[-2] and closes[-3]:
+        out["gap"], out["r1"] = q["open"] / closes[-2] - 1, closes[-2] / closes[-3] - 1      # 오늘 얼마나 높게 시작했나 · 어제 등락
     fr = [x for x in (h.get("f") or []) if x is not None]
     if len(fr) >= 6 and kind == "kr_stock" and any(fr):
         out["fr"], out["fr5"] = fr[-1], round(fr[-1] - fr[-6], 2)
     return out
+
+
+def jumped(c):
+    """높게 시작했나: 어제보다 5% 넘게, 또는 어제도 5% 넘게 오르고 오늘 2% 넘게 높게 시작.
+    2014~2026년 국내 과열 아닌 종목 25,861건: 62%가 시작한 값보다 내려서 끝났고, 13년 모두 같은 날 다른 종목보다 뒤처졌어요"""
+    g = (c or {}).get("gap")
+    return g is not None and (g >= 0.05 or (g >= 0.02 and (c.get("r1") or 0) >= 0.05))
+
+
+def jump_text(c):
+    return f"어제보다 {c['gap'] * 100:+.1f}% 높게 시작했어요" + (f"(어제도 {c['r1'] * 100:+.1f}%)" if c["gap"] < 0.05 else "") + "."
 
 
 def sent_factors(c, kind, code, etf, pct):
@@ -1865,6 +1892,8 @@ def sent_factors(c, kind, code, etf, pct):
             add(SENT_KR, "surge", f"오늘 {pct:+.1f}%, 거래량 평소의 {c['vr']:.1f}배예요.")
         elif c.get("brk") and (c.get("vr") or 0) >= 1.5:
             add(SENT_KR, "brk", f"거래량 {c['vr']:.1f}배로 20일 최고가를 넘었어요. 이때 따라 사면 불리했어요.")
+        if jumped(c):
+            add(SENT_KR, "gapup", jump_text(c))
         if c.get("ob") is not None and c["ob"] <= -0.35:
             add(SENT_KR, "dist", "20일 거래가 내린 날에 몰려 있어요. 팔 사람은 많이 판 모양이에요.")
     elif not is_cn(code) and "dis" in c and (c["dis"] <= -0.15 or c["p20"] <= -0.25):
@@ -2038,7 +2067,9 @@ def long_fin(e):
     ey = r[2] / cap * 100 if cap and r[2] is not None else None
     if f["per"] is not None and f["per"] <= 10 or ey is not None and ey >= 10:
         out.append((8, "이익에 비해 싼 편", (f"시가총액이 1년 순이익의 {f['per']:.1f}배예요(PER)." if f["per"] is not None and f["per"] <= 10 else f"시가총액이 1년 영업이익의 {100 / ey:.1f}배예요.") + f" {T} 이긴 경우 56~76%."))
-    if f["per"] is not None and f["per"] >= 50:
+    if f["per"] is not None and f["per"] >= 50 and out:          # 영업이익은 넉넉한데 순이익이 적은 회사: 두 점수를 한 줄로
+        out = [(2, "영업이익은 넉넉, 순이익은 적음", f"시가총액이 1년 영업이익의 {100 / ey:.1f}배, 순이익의 {f['per']:.0f}배예요. 이자나 손실 처리로 순이익이 줄었는지 확인하세요.")]
+    elif f["per"] is not None and f["per"] >= 50:
         out.append((-6, "이익에 비해 비싼 편", f"시가총액이 1년 순이익의 {f['per']:.0f}배예요(PER). {T} 이긴 경우 40~42%."))
     names = {x[1] for x in f["items"]}
     if "순손실" in names:
@@ -3697,6 +3728,8 @@ def classify_pick(e, news, sc):
     calm = kr and not hot and c.get("t") is not None and c["t"] < 70 and (c.get("turn") or 0) < 3
     if calm and ns > 0:
         pros.append(calm_line(c))
+    if kr and (c.get("p5") or 0) >= 0.05 and (c.get("fr5") or 0) <= -0.5:
+        cons.append(f"외국인은 파는 중: 닷새 새 값은 {c['p5'] * 100:+.0f}%인데 외국인 보유율은 {c['fr5']:+.1f}%p예요. 과거 이런 종목이 20거래일 뒤 시장을 이긴 경우는 42%였어요.")
     lg = e.get("lg") or {}
     if lg.get("s") is not None and (lg["s"] >= 20 or lg["s"] <= LONG_BAD):
         (pros if lg["s"] > 0 else cons).append(long_line(lg))
@@ -3713,6 +3746,9 @@ def classify_pick(e, news, sc):
             rsn = "이미 몰림"
             lead = f"{_iga(top)} 있지만 이미 사람이 몰렸어요({hot_word(e, sc)})." + (
                 " 과거 이런 종목은 5일 뒤 시장보다 평균 1.6% 뒤처졌어요." if kr else " 따라 사면 되돌림에 물리기 쉬워요.")
+        elif kr and jumped(c):
+            rsn = "높게 시작"
+            lead = f"{_iga(top)} 있지만 {jump_text(c)[:-1]}. 과거 이런 종목은 62%가 시작한 값보다 내려서 끝났어요. 하루 이틀 식는지 먼저 보세요."
         elif fin and fin["g"] == "위험":
             rsn = "재무 위험"
             lead = f"{_iga(top)} 있지만 재무가 위험해요({fin['why'][0]}). 재무부터 확인하세요."
@@ -4456,6 +4492,8 @@ class Radar:
         self.fin_dirty = not args.dry_run and bool(self.fin.get("kr") or self.fin.get("us"))
         self.fin_fail = {"kr": 0.0, "us": 0.0}
         self.last_fin_upload = 0.0
+        self.flow = load_json(FLOW_PATH, {}) or {}   # {c: {코드: {날짜: [개인, 외국인, 기관, 종가, 거래량]}}, ix: {KOSPI: {날짜: {시각: [개인, 외국인, 기관(억 원)]}}}}
+        self.flow_try, self.flow_skip, self.flow_bad, self.flow_dirty, self.last_flow_upload = {}, {}, 0.0, False, 0.0
         self.mcache = load_json(MARKET_CACHE_PATH, {}) or {}
         self.saved_mcache_text = None
         self.market_text = None
@@ -4922,6 +4960,10 @@ class Radar:
         keys += [e["kind"] + ":" + e["code"] for e in ((payload.get("now") or {}).get("entries") or []) if e.get("kind") in ("kr_stock", "us_stock") and e.get("code")]
         keys = list(dict.fromkeys(keys))[:60]
         body = {k: self.charts[k] for k in keys if self.charts.get(k)}
+        for k in body:                               # 중계 서버를 못 쓰는 인터넷에서도 수급이 보이게 봉 자료에 같이 넣어요
+            fl = self.flow_rows(k.split(":")[1]) if k.startswith("kr_stock:") else None
+            if fl:
+                body[k] = dict(body[k], fl=fl)
         for k in [k for k in self.charts if k not in body and len(self.charts) > 200]:
             del self.charts[k]
         if not body:
@@ -4932,6 +4974,70 @@ class Radar:
             self.chart_text, self.chart_new = text, True
             self.chart_body = json.dumps(body, separators=(",", ":"))
         self.chart_at = ts
+
+    # --- 수급: 외국인·기관·개인이 하루에 산 양 - 판 양. 한 번에 네 종목씩, 처음엔 1년치까지 거슬러 모아요
+    def flow_tick(self, ts):
+        if not self.mcfg.get("enabled", True) or not self.mcfg.get("flows", True) or self.args.dry_run or ts < self.flow_bad:
+            return
+        t = datetime.fromtimestamp(ts, KST)
+        C, IX, new_any = self.flow.setdefault("c", {}), self.flow.setdefault("ix", {}), False
+        try:
+            ses = session_window("kr_index", ts)
+            if ses and ses[0] + 600 <= ts <= ses[1] + 3600:           # 장중 30분마다 시장 전체 수급 (10시 신호를 나중에 시험하려고)
+                slot = f"{t.hour:02d}:{t.minute // 30 * 30:02d}"
+                for k in ("KOSPI", "KOSDAQ"):
+                    day = IX.setdefault(k, {}).setdefault(t.strftime("%Y%m%d"), {})
+                    if slot not in day:
+                        x = (json.loads(naver_get(f"https://m.stock.naver.com/api/index/{k}/integration", referer="https://m.stock.naver.com/")) or {}).get("dealTrendInfo") or {}
+                        v = [_n(x.get(a)) for a in ("personalValue", "foreignValue", "institutionalValue")]
+                        if v[1] is not None and re.sub(r"\D", "", str(x.get("bizdate") or "")) == t.strftime("%Y%m%d"):
+                            day[slot] = v
+                            new_any = True
+                        else:
+                            day[slot] = None
+            codes = [k.split(":")[1] for k in self.mcache.get("q", {}) if k.startswith("kr_stock:")]
+            etf = {str(x.get("code")) for x in self.cfg.get("companies") or [] if x.get("type") == "etf"}
+            final = t.strftime("%Y%m%d") if t.hour >= 18 and t.weekday() < 5 else ""        # 그날 값은 저녁에 확정돼요
+            n = bad = 0
+            for c in codes:
+                if n >= 4:
+                    break
+                have = C.get(c) or {}
+                deep = len(have) and len(have) < 240 and not (self.flow.get("end") or {}).get(c)
+                due = ts - self.flow_try.get(c, 0) >= 4 * 3600 or (final and final not in have and ts - self.flow_try.get(c, 0) >= 1800)
+                if c in etf or not (due or deep) or ts < self.flow_skip.get(c, 0):
+                    continue
+                n += 1
+                url = f"https://m.stock.naver.com/api/stock/{c}/trend?pageSize=60" + (f"&bizdate={min(have)}" if deep and not due else "")
+                try:
+                    got = parse_flow(json.loads(naver_get(url, referer="https://m.stock.naver.com/")))
+                except Exception:  # noqa: BLE001 - 한 종목이 안 되면 그 종목만 여섯 시간 쉬어요
+                    self.flow_skip[c], bad = ts + 6 * 3600, bad + 1
+                    if bad >= 3:
+                        raise
+                    continue
+                if due:
+                    self.flow_try[c] = ts
+                new = {d: v for d, v in got.items() if have.get(d) != v}
+                if deep and not due and not [d for d in got if d < min(have)]:
+                    self.flow.setdefault("end", {})[c] = 1              # 더 옛날 자료가 없어요
+                if new:
+                    C[c] = dict(sorted({**have, **new}.items())[-400:])
+                    new_any = True
+                time.sleep(0.25)
+            for c in sorted(C, key=lambda k: max(C[k]))[:max(0, len(C) - 250)]:      # 250종목까지만 (오래 안 본 종목부터 지워요)
+                del C[c]
+            if new_any:
+                self.flow_dirty = True
+                save_text(FLOW_PATH, json.dumps(self.flow, ensure_ascii=False, separators=(",", ":")))
+        except Exception as e:  # noqa: BLE001 - 수급을 못 받아도 나머지는 그대로
+            self.flow_bad = ts + 1800
+            log(f"수급 자료 못 받음 (30분 뒤 다시): {_trim(str(e), 160)}")
+
+    def flow_rows(self, code):
+        """화면에 보낼 최근 20거래일: [[날짜, 개인, 외국인, 기관, 종가], …] 최근 것부터"""
+        x = (self.flow.get("c") or {}).get(code) or {}
+        return [[int(d)] + x[d][:4] for d in sorted(x, reverse=True)[:20]]
 
     # --- 재무제표: 한 번에 한 묶음씩만 받아 시세·공시 확인을 막지 않아요
     def fin_on(self):
@@ -5801,6 +5907,7 @@ class Radar:
         # 6) GitHub 업로드
         self.upload(ts, t, data_text)
         self.fin_tick(ts)
+        self.flow_tick(ts)
 
         # 7) 디스코드 전송 (실패하면 다음 회차에 다시)
         self.flush()
@@ -5869,6 +5976,14 @@ class Radar:
                 self.fin_dirty = False
             except Exception as e:  # noqa: BLE001
                 log(f"재무 요약 업로드 오류 (20분 뒤 다시): {e}")
+
+        if self.flow_dirty and ts >= self.upload_backoff_until and ts - self.last_flow_upload >= 6 * 3600:
+            self.last_flow_upload = ts
+            try:
+                self.gh.publish_branch(FLOW_BRANCH, {FLOW_FILE: json.dumps({k: self.flow.get(k) or {} for k in ("c", "ix")}, ensure_ascii=False, separators=(",", ":"))}, f"수급 기록 {t:%m-%d %H:%M}")
+                self.flow_dirty = False
+            except Exception as e:  # noqa: BLE001
+                log(f"수급 기록 업로드 오류 (여섯 시간 뒤 다시): {e}")
 
     def enqueue(self, embeds):
         self.state["pending"] = (self.state.get("pending", []) + embeds)[-PENDING_MAX:]
