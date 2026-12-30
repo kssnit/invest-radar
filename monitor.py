@@ -43,7 +43,7 @@ try:
 except ImportError:  # 윈도우
     fcntl = None
 
-VERSION = "2.19.1-phone"
+VERSION = "2.20.0-phone"
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -194,7 +194,7 @@ def validate_config(cfg):
             return f"held 는 true 또는 false 로 적어야 해요: {c}"
         if "buy_price" in c and (isinstance(c["buy_price"], bool) or not isinstance(c["buy_price"], (int, float))
                                  or c["buy_price"] < 0):
-            return f"buy_price(매수가)는 숫자로 적어요 (따옴표·쉼표 없이, 예: 340000): {c}"
+            return f"buy_price(평단가)는 숫자로 적어요 (따옴표·쉼표 없이, 예: 340000): {c}"
     for k in ("alert_held", "alert_unheld"):
         if k in cfg.get("dart", {}) and cfg["dart"][k] not in ALERT_LEVELS:
             return f"dart.{k} 는 all / keywords / none 중 하나여야 해요: {cfg['dart'][k]}"
@@ -746,6 +746,9 @@ def config_diff(old, new):
             lines.append(f"➕ 추가: {c.get('name')} ({held_word(is_held(c))})")
         elif is_held(o[code]) != is_held(c):
             lines.append(f"🔁 {c.get('name')}: {held_word(is_held(o[code]))} → {held_word(is_held(c))}")
+        a, b = (o.get(code) or {}).get("buy_price") or 0, c.get("buy_price") or 0
+        if a != b and is_held(c):
+            lines.append(f"💰 {c.get('name')} 평단가: " + (f"{a:,} → {b:,}" if a and b else f"{b:,}" if b else "지움"))
     for code, c in o.items():
         if code not in n:
             lines.append(f"➖ 삭제: {c.get('name')}")
@@ -3592,14 +3595,14 @@ def review_holding(e, comp, closes, sc, ctx_news, ctx_dart):
     def P(v):
         return _price(v, cur)
     if gain is not None and gain >= tp:
-        add(3, "profit", f"수익 {gain:+.0f}%: 매수가 {P(buy)} → 지금 {P(p)}. 정해 둔 기준(+{tp:.0f}%)을 넘었어요.")
+        add(3, "profit", f"수익 {gain:+.0f}%: 평단가 {P(buy)} → 지금 {P(p)}. 정해 둔 기준(+{tp:.0f}%)을 넘었어요.")
     elif gain is None and run >= tp and dd > -3:
         add(3, "profit", f"많이 오름: {len(look)}거래일 최저 {P(low)} → 지금 {P(p)} ({(p / low - 1) * 100:+.0f}%). 고점 바로 아래예요.")
     # 막 꺾인 경우만 (최근 20거래일 안의 고점에서 8~20% 하락). 이미 한참 빠진 종목을 매일 알리진 않아요.
     if -trail * 2.5 < dd <= -trail and peak_ago <= 20 and ((gain is not None and gain > 0) or (gain is None and run >= 20)):
         add(3, "trail", f"고점에서 {dd:.1f}%: {'오늘' if not peak_ago else str(peak_ago) + '거래일 전'} {P(peak)} → 지금 {P(p)}.")
     if gain is not None and gain <= stop:
-        add(3, "stop", f"손실 {gain:.1f}%: 매수가 {P(buy)} → 지금 {P(p)}. 정해 둔 기준({stop:.0f}%)에 닿았어요.")
+        add(3, "stop", f"손실 {gain:.1f}%: 평단가 {P(buy)} → 지금 {P(p)}. 정해 둔 기준({stop:.0f}%)에 닿았어요.")
     rsi, ma20 = ind.get("rsi"), ind.get("ma20")
     c = e.get("ch") or {}
     kr = e.get("kind") == "kr_stock" and e.get("type") != "etf"
@@ -3666,6 +3669,99 @@ def review_holding(e, comp, closes, sc, ctx_news, ctx_dart):
             "price": e.get("price"), "pct": e.get("pct"), "buy": buy, "gain": round(gain, 1) if gain is not None else None,
             "peak": peak, "dd": round(dd, 1), "word": word, "lead": lead, "sell": [x["t"] for x in sell],
             "grade": grade, "proof": proof, "chk": level_text(e), "hold_lead": hold_lead, "hold": hold, "weight": weight}
+
+
+# ---------------------------------------------------------------- 물타기 (평단가보다 내린 보유 종목을 더 살 때인가)
+# 시험: 최근 60거래일 평균가에 산 사람이 8% 넘게 물렸다고 보고, 그날 더 샀을 때 20거래일 뒤를 같은 날 시장 평균과 견줬어요.
+#   국내 2026-06~12 (하루 거래대금 20억 원 이상), 미국 S&P 500급 505개 2013~2018. 같은 종목은 10거래일 안에 다시 세지 않았어요.
+#   국내는 시가총액 3천억 원이 안 되는 회사에서 효과가 확인되지 않아 빼요. 5조 원이 넘는 회사만 봐도 +2.9%, 이긴 비율 62%로 비슷했어요.
+#   흔히 말하는 '5일선·20일선을 되찾으면 물타기'는 시장과 차이가 없어서 쓰지 않아요.
+# (시장 대비 %, 시장을 이긴 비율 %, 사례 수, 값이 오른 비율 %, 20거래일 안에 10% 넘게 더 빠진 비율 %)
+AVG_KR = {"go": (3.8, 63, 1228, 46, 59), "no": (-3.2, 36, 452, 33, 75), "any": (0.7, 52, 5012, 37, 70)}
+AVG_US = {"go": (3.1, 63, 123, 65, 31), "any": (0.0, 51, 5881, 61, 17)}
+AVG_BAD = {"계약 해지", "유상증자", "사채 발행", "횡령·수사", "거래정지·상폐", "실적 악화"}      # 이런 보도가 있으면 말려요 (목표가 하향 같은 의견 기사는 빼요)
+AVG_LOSS, AVG_TURN, AVG_HOT, AVG_RSI, AVG_OB, AVG_DIS, AVG_CAP = -8, 1, 5, 30, -0.35, -0.20, 3e11
+
+
+def avg_down(e, buy, dart_items=(), news=(), stop=-10):
+    """물린 보유 종목의 물타기 판정 → {"v": go|wait|no|none, "lead", "ck": [[됐나, 문장]], "bad": [], "note", "risk"} (물리지 않았으면 None)
+    화면(docs/index.html 의 avgDown)과 같은 기준이에요. 바꾸면 둘 다 바꿔요."""
+    p, cur = e.get("price"), e.get("currency")
+    if not buy or not p or p >= buy:
+        return None
+    g = (p / buy - 1) * 100
+    kr, c, ind = e.get("kind") == "kr_stock", e.get("ch") or {}, e.get("ind") or {}
+    out = {"g": round(g, 1), "ck": [], "bad": [], "note": "", "risk": ""}
+    if e.get("type") == "etf" or is_cn(e.get("code")):
+        return dict(out, v="none", lead=("ETF는" if e.get("type") == "etf" else "중국·홍콩 주식은") +
+                    " 과거 자료로 시험하지 못해서 신호를 드리지 않아요. 아래 계산만 참고하세요.")
+    T = AVG_KR if kr else AVG_US
+    turn, ob, rsi, ma20 = c.get("turn"), c.get("ob"), ind.get("rsi"), ind.get("ma20")
+    ts, day = time.time(), 86400
+    for x in dart_items or ():
+        if x.get("stock_code") != e.get("code") or x.get("level") != "danger":
+            continue
+        try:
+            t = datetime.fromisoformat(x.get("first_seen") or "").timestamp()
+        except ValueError:
+            continue
+        if ts - t <= 14 * day:
+            out["bad"].append(fact_line({"title": x.get("title", ""), "dart": True, "level": "danger"}))
+            break
+    for x in news or ():
+        if x.get("level") == "danger" and ts - (x.get("time") or 0) <= 2 * day and ev_word(x.get("title")) in AVG_BAD:
+            out["bad"].append(fact_line({"title": x.get("title", ""), "n": x.get("nsrc", 1), "level": "danger"}))
+            break
+    fin = fin_of(e)
+    if fin and fin["g"] == "위험":
+        out["bad"].append(fin_line(fin, "neg"))
+    hot = kr and (turn or 0) >= AVG_HOT
+    if hot:
+        out["bad"].append(f"거래 과열: 닷새 동안 하루 평균 전체 주식의 {turn:.1f}%가 거래됐어요 (과열 기준 {AVG_HOT}%).")
+    out["ck"].append([g <= AVG_LOSS, f"손실 크기: 평단가보다 {g:.1f}% ({AVG_LOSS}%보다 더 내려야 해요)"])
+    if kr:
+        mc = e.get("mc")
+        if not mc or mc < AVG_CAP:      # 넘으면 굳이 적지 않아요
+            out["ck"].append([False, "회사 크기: 시가총액 " + (f"{mc / 1e8:,.0f}억 원" if mc else "자료 없음") + " (3천억 원 이상에서만 효과가 확인됐어요)"])
+        out["ck"].append([turn is not None and turn < AVG_TURN, "거래 식음: 하루 거래 " + (f"{turn:.1f}%" if turn is not None else "자료 없음") + f" ({AVG_TURN}%보다 적어야 해요)"])
+        sold = f", 내린 날의 거래 {int((1 - ob) * 50 + 0.5)}% (68% 이상)" if ob is not None else ""
+        out["ck"].append([(rsi is not None and rsi <= AVG_RSI) or (ob is not None and ob <= AVG_OB),
+                          "팔 사람이 많이 팔았나: RSI " + (f"{rsi:.0f}" if rsi is not None else "자료 없음") + f" ({AVG_RSI} 이하)" + sold + (", 둘 중 하나면 돼요" if sold else "")])
+    else:
+        dis = p / ma20 - 1 if ma20 else None
+        out["ck"].append([dis is not None and dis <= AVG_DIS, "많이 빠짐: 20일 평균보다 " + (f"{dis * 100:+.1f}%" if dis is not None else "자료 없음") + f" ({AVG_DIS * 100:.0f}%보다 더 내려야 해요)"])
+    where = "국내 종목은" if kr else "미국 대형주는"
+    if out["bad"]:
+        out["v"] = "no"
+        out["lead"] = "지금은 더 사지 않는 편이 나아요. " + (
+            f"거래가 과열된 채 물린 {where} 20거래일 뒤 시장보다 평균 {abs(T['no'][0])}% 뒤처졌고, 이긴 경우는 {T['no'][1]}%뿐이었어요." if hot else
+            "값이 더 내릴 수 있는 걱정거리가 남아 있어요.")
+    elif all(k[0] for k in out["ck"]):
+        a = T["go"]
+        out["v"] = "go"
+        out["lead"] = f"과거에 결과가 나았던 조건이 모두 모였어요. 이럴 때 더 산 {where} 20거래일 뒤 시장보다 평균 {a[0]}% 나았고, 이긴 경우는 {a[1]}%였어요."
+        out["risk"] = f"값이 오른 경우는 {a[3]}%였고, 20거래일 안에 10% 넘게 더 빠진 경우도 {a[4]}%였어요. 한 번에 다 사면 위험해요." + ("" if kr else f" 시험한 사례도 {a[2]}번으로 적어요.")
+    else:
+        a = T["any"]
+        out["v"] = "wait"
+        out["lead"] = "아직 기다릴 때예요. " + ("손실이 작아서 서두를 이유가 없어요." if g > AVG_LOSS else
+                                         f"물렸다는 이유만으로 더 산 {where} 시장과 거의 같았어요(이긴 경우 {a[1]}%).")
+    if g <= stop and out["v"] != "no":
+        out["note"] = f"손절 기준({stop:.0f}%)도 지났어요. 손절할지 더 살지 하나로 정하고, 더 산다면 새 평단가로 손절 가격을 다시 잡으세요."
+    return out
+
+
+def embed_avg(e, buy, a):
+    p, cur = e.get("price"), e.get("currency")
+    new = (buy + p) / 2
+    lines = [f"**{a['lead']}**", ""] + say_lines([k[1] for k in a["ck"]], 3) + ["", a["risk"]] + ([a["note"]] if a["note"] else [])
+    return {"title": _trim(f"⚡ 💧 [{e.get('name')} · 보유] 물타기 검토 · 손실 {a['g']:.0f}%", 256), "color": COLOR["info"],
+            "description": _trim("\n".join(lines).strip(), 2000),
+            "fields": [{"name": "현재가", "value": f"{_money(p, cur)} ({_fmt_pct(e.get('pct'))})", "inline": True},
+                       {"name": "평단가", "value": _money(buy, cur), "inline": True},
+                       {"name": "같은 수량을 더 사면", "value": f"평단가 {_price(new, cur)}, 본전까지 {(new / p - 1) * 100:+.1f}%", "inline": False}],
+            "kakao": f"💧 {e.get('name')} 물타기 검토 (손실 {a['g']:.0f}%)\n같은 수량을 더 사면 평단가 {_price(new, cur)}",
+            "footer": {"text": "과거 시험에서 나온 참고 신호예요 · 더 살지는 직접 정해요 · 같은 종목은 2주에 한 번만 알려요"}}
 
 
 # ---------------------------------------------------------------- 점검 알림 (장 시작 1시간 뒤)
@@ -3973,7 +4069,7 @@ def embed_sell(r, instant=False):
         lines += ["", "**다시 볼 가격** " + " · ".join(r["chk"])]
     fields = [{"name": "현재가", "value": f"{_money(r.get('price'), cur)} ({_fmt_pct(r.get('pct'))})", "inline": True}]
     if r.get("buy"):
-        fields.append({"name": "매수가", "value": _money(r["buy"], cur), "inline": True})
+        fields.append({"name": "평단가", "value": _money(r["buy"], cur), "inline": True})
     kk = (f"📤 {r['name']} {r['word']}{gain}\n{gr}\n팔면: {r['lead'].replace('지금 팔면 ', '')} ({_tags_of(r['sell'], 2)})\n"
           f"들고 가면: " + (f"근거 {len(r['hold'])}개({_tags_of(r['hold'], 3)})" if r["hold"] else "뚜렷한 근거 없음"))
     return {"title": _trim(head, 256), "color": COLOR["sell"], "description": _trim("\n".join(lines).strip(), 2000),
@@ -4823,6 +4919,27 @@ class Radar:
             alerts.extend(out)
             log(f"바로 알림 {len(out)}건: " + ", ".join(e["title"][:30] for e in out))
 
+    def avg_check(self, ts, stocks, dart_items, news, alerts):
+        """평단가를 적은 보유 종목이 물렸을 때, 시험을 통과한 조건이 모이면 장중에 한 번 (같은 종목은 2주에 한 번)"""
+        sc = self.scfg
+        if not (sc.get("enabled", True) and sc.get("instant", True) and sc.get("avg_down", True)):
+            return
+        log_ = self.state.setdefault("avg_sent", {})
+        for k in [k for k, v in log_.items() if ts - v > 14 * 86400]:
+            del log_[k]
+        after = float(sc.get("instant_after_open_minutes", 10)) * 60
+        for e in stocks:
+            if not e.get("buy") or e.get("missing") or e.get("code") in log_ or not sc.get(mkt_of(e.get("kind"), e.get("code")), True):
+                continue
+            ses = session_window(e.get("kind"), ts, e.get("code"))
+            if e.get("st") != "OPEN" or not ses or not ses[0] + after <= ts <= ses[1]:
+                continue
+            a = avg_down(e, float(e["buy"]), dart_items, news.get(e.get("code"), []), float(sc.get("stop_loss_pct", -10)))
+            if a and a["v"] == "go":
+                log_[e["code"]] = int(ts)
+                alerts.append(embed_avg(e, float(e["buy"]), a))
+                log(f"물타기 검토 알림: {e.get('name')} (손실 {a['g']:.1f}%)")
+
     # --- 시장 점검 (30분마다)
     def brief30_on(self):
         sc = self.scfg
@@ -5193,6 +5310,10 @@ class Radar:
         sells = self.reviews(stk_entries, cache, ctx)
         now_obj = self.now_payload(ts, found, sells)
         self.instant_check(ts, now_obj, alerts)
+        try:
+            self.avg_check(ts, stk_entries, dart_items, news, alerts)
+        except Exception as e:  # noqa: BLE001 - 물타기 판정 문제로 시세가 멈추면 안 돼요
+            log(f"물타기 판정 오류: {e!r}")
         self.brief_check(ts, now_obj, idx_entries, alerts)
         self.brief30_check(ts, now_obj, idx_entries, targets, alerts)
         payload = {"updated_at": datetime.fromtimestamp(max(stamps), KST).isoformat(timespec="seconds") if stamps else "",

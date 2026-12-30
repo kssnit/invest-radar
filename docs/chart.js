@@ -227,7 +227,7 @@
     ["env", "엔벨로프 (20, 10%)", "20봉 평균에서 위아래 10% 떨어진 선. 평균에서 얼마나 멀어졌는지 한눈에 봐요."],
     ["sar", "파라볼릭 SAR", "점이 가격 아래에 있으면 상승, 위로 옮겨 가면 추세가 꺾였다는 신호로 봐요."],
     ["vwap", "VWAP", "그날 거래된 값의 평균(거래량 반영). 당일 산 사람들의 평균 단가라 기관이 기준으로 삼아요. 당일·분봉에서만 보여요."],
-    ["buy", "내 매수가", "내가 산 가격을 선으로 보여줘요. config.json 의 buy_price 에 적어 둔 종목에서만 켤 수 있어요."]
+    ["buy", "내 평단가", "내가 산 평균 가격을 선으로 보여줘요. 위의 보유 칸에 평단가를 적은 종목에서만 켤 수 있어요."]
   ];
   var SUBS = [
     ["vol", "거래량", "가격이 움직일 때 거래량이 함께 늘었는지 봐요. 노란 선은 20봉 평균이에요."],
@@ -255,7 +255,7 @@
   // ================================================================ 화면
   // X: index.html 이 넘겨주는 도구 {relay, relayOk, jsonp, emSecid, mkt, isCn, digits, fmt, esc, ses, isOpen, prevClose, levels, days, intra, toEpoch, chartFile, big}
   function create(root, X) {
-    var S = loadSet(), E = null, chart = null, PH = [], B = [], G = null, raw = null, seq = 0, tries = 0, note = "", cache = {}, timer = 0, open = false, big = false, legendAt = null, P = {}, drawKey = "", LV = null, VB = {};
+    var S = loadSet(), E = null, chart = null, PH = [], B = [], G = null, raw = null, seq = 0, tries = 0, note = "", cache = {}, timer = 0, open = false, big = false, legendAt = null, P = {}, drawKey = "", LV = null, VB = {}, buy0 = 0;
     root.innerHTML = '<div class="cbar"><div class="cseg" role="group" aria-label="봉 종류">' +
       [["m", "분"], ["D", "일"], ["W", "주"], ["M", "월"]].map(function (u) { return '<button type="button" data-cu="' + u[0] + '">' + u[1] + "</button>"; }).join("") + '</div><div class="cspan" id="cspan"></div><div class="cact">' +
       '<div class="cseg" role="group" aria-label="차트 모양"><button type="button" data-ct="candle">캔들</button><button type="button" data-ct="line">선</button></div>' +
@@ -540,7 +540,7 @@
       } else P.main = chart.addSeries(LW.CandlestickSeries, { upColor: UP, downColor: DN, borderUpColor: UP, borderDownColor: DN, wickUpColor: UP, wickDownColor: DN, priceFormat: fmtP, priceLineStyle: 2, priceLineWidth: 1 }, 0);
       if (prev) P.main.applyOptions({ autoscaleInfoProvider: function (orig) { var r = orig(); if (r && r.priceRange) { r.priceRange.minValue = Math.min(r.priceRange.minValue, prev); r.priceRange.maxValue = Math.max(r.priceRange.maxValue, prev); } return r; } });
       if (prev) P.main.createPriceLine({ price: prev, color: "#7f93b8", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "" });
-      if (I().main.buy && E.buy) P.main.createPriceLine({ price: E.buy, color: "#ffd166", lineWidth: 1, lineStyle: 0, axisLabelVisible: true, title: "내 매수가" });
+      if (I().main.buy && E.buy) P.main.createPriceLine({ price: E.buy, color: "#ffd166", lineWidth: 1, lineStyle: 0, axisLabelVisible: true, title: "내 평단가" });
       LV = I().main.lv && !raw.lite ? X.levels(E) : null;
       if (LV) [["up", "#ff9aa3"], ["dn", "#8fc2ff"]].forEach(function (x) { if (LV[x[0]]) P.main.createPriceLine({ price: LV[x[0]][0], color: x[1], lineWidth: 1, lineStyle: 1, axisLabelVisible: true, title: (x[0] === "up" ? "저항" : "지지") + (narrow ? "" : " " + LV[x[0]][1]) }); });
       if (G.ma) I().mas.forEach(function (n) { P["ma" + n] = line(0, maCol(n), n >= 60 ? 1.5 : 1.2); });
@@ -881,7 +881,8 @@
     return {
       show: function (e) {   // 종목을 열거나, 시세가 바뀔 때마다 불러요
         if (!e) { E = null; return; }
-        var same1 = E && E.symbol === e.symbol; E = e;
+        var same1 = E && E.symbol === e.symbol, newBuy = (e.buy || 0) !== buy0; E = e; buy0 = e.buy || 0;
+        if (same1 && newBuy) { if (raw && chart) { draw(true); bar(); } if (open) panel(); }   // 평단가를 고쳤을 때
         if (!same1) { drawKey = ""; if (open) panel(); load(); } else if (raw && chart) { tick(); if (S.unit === "1d") bar(); } else if (!raw && !timer) load();
       },
       hide: function () { clearTimeout(timer); timer = 0; if (big) setBig(false); E = null; seq++; },
