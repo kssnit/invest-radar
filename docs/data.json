@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-30T17:52:07+09:00",
+ "saved_at": "2026-12-30T17:55:07+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -59,6 +59,18 @@
    "level": "good",
    "held": true,
    "first_seen": "2026-12-30T09:21:43+09:00"
+  },
+  {
+   "id": "20261230001042",
+   "corp": "삼성전자",
+   "stock_code": "005930",
+   "title": "임원ㆍ주요주주특정증권등소유상황보고서",
+   "date": "2026-12-30",
+   "filer": "양걸",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261230001042",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-30T17:55:07+09:00"
   },
   {
    "id": "20261230001039",
@@ -2411,18 +2423,6 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-11-30T13:22:31+09:00"
-  },
-  {
-   "id": "20261130000783",
-   "corp": "삼성전자",
-   "stock_code": "005930",
-   "title": "임원ㆍ주요주주특정증권등소유상황보고서",
-   "date": "2026-11-30",
-   "filer": "문혜경",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261130000783",
-   "level": "info",
-   "held": true,
-   "first_seen": "2026-11-30T12:26:31+09:00"
   }
  ],
  "g2b": [
