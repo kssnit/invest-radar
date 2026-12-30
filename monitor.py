@@ -43,7 +43,7 @@ try:
 except ImportError:  # 윈도우
     fcntl = None
 
-VERSION = "2.20.0-phone"
+VERSION = "2.20.1-phone"
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -3548,8 +3548,10 @@ def state_word(e, calm):
 
 # 정리 검토의 근거: 같은 상태였던 종목이 5일 뒤 시장보다 어땠나 (평균 %, 시장을 이긴 비율 %)
 SELL_KR = {"trail_hot": (-1.8, 37, "고점에서 밀렸고 거래도 과열인 종목"), "trail": (0.3, 52, "고점에서 8~20% 밀린 종목"),
-           "rise_hot": (-1.6, 44, "많이 올라 과열인 종목"), "rise": (-0.1, 50, "많이 올랐지만 과열은 아닌 종목"), "gap": (-1.6, 43, "20일 평균보다 15% 넘게 오른 종목")}
-SELL_US = {"trail": (0.1, 50, "고점에서 8~20% 밀린 종목"), "rise": (-0.1, 49, "저점에서 30% 넘게 오른 종목"), "gap": (-0.2, 49, "20일 평균보다 15% 넘게 오른 종목")}
+           "rise_hot": (-1.6, 44, "많이 올라 과열인 종목"), "rise": (-0.1, 50, "많이 올랐지만 과열은 아닌 종목"), "gap": (-1.6, 43, "20일 평균보다 15% 넘게 오른 종목"),
+           "stop_hot": (-1.8, 38, "거래가 과열된 채 물린 종목"), "stop": (0.3, 52, "산 값보다 8% 넘게 내린 종목")}
+SELL_US = {"trail": (0.1, 50, "고점에서 8~20% 밀린 종목"), "rise": (-0.1, 49, "저점에서 30% 넘게 오른 종목"), "gap": (-0.2, 49, "20일 평균보다 15% 넘게 오른 종목"),
+           "stop": (0.1, 52, "산 값보다 8% 넘게 내린 종목")}
 
 
 def sell_proof(e, kinds, gap):
@@ -3559,9 +3561,9 @@ def sell_proof(e, kinds, gap):
     kr, c = e.get("kind") == "kr_stock", e.get("ch") or {}
     hot = kr and ((c.get("turn") or 0) >= 5 or (c.get("t") or 0) >= 80)
     if kr:
-        k = "trail_hot" if "trail" in kinds and (c.get("turn") or 0) >= 5 else "gap" if gap else "trail" if "trail" in kinds else "rise_hot" if hot else "rise"
+        k = "trail_hot" if "trail" in kinds and (c.get("turn") or 0) >= 5 else "gap" if gap else "trail" if "trail" in kinds else ("stop_hot" if (c.get("turn") or 0) >= 5 else "stop") if "stop" in kinds else "rise_hot" if hot else "rise"
     else:
-        k = "gap" if gap else "trail" if "trail" in kinds else "rise"
+        k = "gap" if gap else "trail" if "trail" in kinds else "stop" if "stop" in kinds else "rise"
     ex, win, name = (SELL_KR if kr else SELL_US)[k]
     where = "" if kr else "미국 대형주 시험에서 "
     if win <= 45:
