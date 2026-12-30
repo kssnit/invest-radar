@@ -43,7 +43,7 @@ try:
 except ImportError:  # 윈도우
     fcntl = None
 
-VERSION = "2.21.0-phone"
+VERSION = "2.21.1-phone"
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -1932,6 +1932,7 @@ LONG_KR = {"sd1": (8, "주가가 잔잔함", 2.7, 59), "sd2": (4, "주가 움직
            "tn1": (8, "손바뀜 적음", 4.2, 58), "tn3": (-8, "손바뀜 많음", -2.8, 43), "tn4": (-20, "손바뀜 아주 많음", -12.4, 34),
            "dh1": (4, "1년 고점에서 가까움", 2.4, 53), "dh3": (-6, "1년 고점에서 많이 내림", -3.7, 45), "dh4": (-14, "1년 고점에서 반 넘게 내림", -12.6, 37),
            "mc4": (8, "규모가 큰 회사", 5.0, 62), "mc3": (5, "규모가 있는 회사", 2.4, 55), "mc1": (-6, "규모가 작은 회사", -3.8, 45)}
+LONG_BAD = -25            # 장기 전망 '부정적'. 진입 검토로 올리지 않아요
 LONG_DAYS = 90            # 장기 소식은 석 달 동안 봐요 (단기 소식은 이틀)
 LONG_WHY = {"공급계약": "매출이 여러 분기에 걸쳐 잡혀요", "수주": "매출이 여러 분기에 걸쳐 잡혀요", "자사주 소각": "주식 수가 줄어 한 주의 몫이 커져요", "흑자 전환": "돈을 버는 회사로 바뀌었다는 뜻이에요",
             "실적": "이익이 이어서 늘고 있다는 뜻이에요", "배당": "해마다 주주에게 돌려주는 돈이 늘어요", "승인·임상": "새 매출이 생길 길이 열려요", "사업 진척": "만들 수 있는 양이나 팔 기술이 늘어요",
@@ -2054,7 +2055,7 @@ def long_fin(e):
 
 
 def long_label(s):
-    return "긍정적" if s >= 20 else "약간 긍정적" if s >= 10 else "부정적" if s <= -25 else "약간 부정적" if s <= -10 else "중립"
+    return "긍정적" if s >= 20 else "약간 긍정적" if s >= 10 else "부정적" if s <= LONG_BAD else "약간 부정적" if s <= -10 else "중립"
 
 
 def outlook_long(e, h, closes, evs, ts):
@@ -3697,7 +3698,7 @@ def classify_pick(e, news, sc):
     if calm and ns > 0:
         pros.append(calm_line(c))
     lg = e.get("lg") or {}
-    if lg.get("s") is not None and (lg["s"] >= 20 or lg["s"] <= -25):
+    if lg.get("s") is not None and (lg["s"] >= 20 or lg["s"] <= LONG_BAD):
         (pros if lg["s"] > 0 else cons).append(long_line(lg))
     total = int(round(60 * math.tanh(ns / 12) + 0.6 * _clip(osc, -60, 60) + (fin["p"] if fin else 0)))
     nmin = float(sc.get("news_min", 2.5))
@@ -3715,6 +3716,9 @@ def classify_pick(e, news, sc):
         elif fin and fin["g"] == "위험":
             rsn = "재무 위험"
             lead = f"{_iga(top)} 있지만 재무가 위험해요({fin['why'][0]}). 재무부터 확인하세요."
+        elif lg.get("s") is not None and lg["s"] <= LONG_BAD:
+            rsn = "장기 부정적"
+            lead = f"{_iga(top)} 있지만 장기 전망이 부정적이에요({lg['s']:+d})." + (" 과거 이런 종목이 1년 뒤 시장을 이긴 경우는 33%뿐이었어요." if kr else " 오래 들고 가기에는 걸리는 점이 더 많아요.")
         elif (e.get("ind") or {}).get("rsi") is None or (kr and c.get("t") is None):
             rsn = "기록 부족"
             lead = f"{_iga(top)} 있지만 가격 기록이 짧아, 이미 몰린 상태인지 확인하지 못했어요."
@@ -3870,7 +3874,7 @@ def review_holding(e, comp, closes, sc, ctx_news, ctx_dart):
     if ol and ol.get("score", 0) <= -20:
         add(1, "trend", f"단기 전망: '{ol.get('label')}'({ol.get('score')})이에요.")
     lg = e.get("lg") or {}
-    if lg.get("s") is not None and lg["s"] <= -25:
+    if lg.get("s") is not None and lg["s"] <= LONG_BAD:
         add(1, "long", long_line(lg))
     weight = sum(x["w"] for x in sell)
     primary = {"profit", "trail", "stop", "bad"} & set(kinds)
