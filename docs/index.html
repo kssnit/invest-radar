@@ -520,13 +520,13 @@
   /* 소식: 종류 · 성격 · 종목 · 제목 · 출처를 같은 자리에 */
   .feed { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; } .feed .empty { margin: var(--pad); }
   .fday { margin: 0; padding: var(--g2) var(--pad); font-size: 13px; font-weight: 750; background: var(--bg-2); border-top: 1px solid var(--line); } .fday:first-child { border-top: 0; } .fday .num { margin-left: 4px; color: var(--ink-3); font-weight: 500; }
-  .fi { display: grid; grid-template-columns: 64px 44px 128px minmax(0, 1fr) 210px; gap: var(--g3); align-items: start; padding: 11px var(--pad); border-top: 1px solid var(--line); font-size: 13px; line-height: 22px; } .fday + .fi { border-top: 0; } a.fi:hover { background: var(--panel-2); }
+  .fi { display: grid; grid-template-columns: 64px 64px 128px minmax(0, 1fr) 210px; gap: var(--g3); align-items: start; padding: 11px var(--pad); border-top: 1px solid var(--line); font-size: 13px; line-height: 22px; } .fday + .fi { border-top: 0; } a.fi:hover { background: var(--panel-2); }
   .fi .fk { font-weight: 700; color: var(--ink-2); white-space: nowrap; } .fi .tn { justify-self: start; } .fi .fc { font-weight: 650; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .fi .fc.held { color: var(--accent-2); } .fi .fc small { font-size: 12px; font-weight: 600; opacity: .75; }
   .fi .fs { font-size: 14px; font-weight: 550; word-break: keep-all; overflow-wrap: anywhere; } .fi .fx { display: block; margin-top: 4px; font-size: 12.5px; font-weight: 500; color: var(--ink-3); } .fi .fm { font-size: 12px; color: var(--ink-3); text-align: right; } .fi .dup { color: var(--accent-2); font-weight: 650; }
   .more { display: block; margin: var(--g3) auto 0; }
 
   @media (max-width: 1099px) {
-    .fi { grid-template-columns: 58px 44px 110px minmax(0, 1fr); } .fi .fm { grid-column: 4; text-align: left; margin-top: -8px; }
+    .fi { grid-template-columns: 58px 64px 110px minmax(0, 1fr); } .fi .fm { grid-column: 4; text-align: left; margin-top: -8px; }
     .gt-s { font-size: 11.5px; } .mg-h { flex-wrap: nowrap; } .mg-h > * { flex: none; } .mg-h .next { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .tile { grid-template-columns: minmax(0, 1fr); gap: 2px; } .tile .pillchg { order: 3; justify-self: start; background: none !important; height: auto; padding: 0; } .t-price { order: 2; } .tile svg.spark { order: 9; margin-top: 4px; } .t-abs { display: none; } .t-abs.ref { display: block; order: 4; justify-self: start; font-weight: 500; color: var(--ink-3); }
     #reload { order: 2; } .pills { order: 3; width: 100%; }
