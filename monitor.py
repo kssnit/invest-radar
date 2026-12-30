@@ -43,7 +43,7 @@ try:
 except ImportError:  # 윈도우
     fcntl = None
 
-VERSION = "2.20.1-phone"
+VERSION = "2.21.0-phone"
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -413,7 +413,17 @@ def dart_special(name):
     return None
 
 
+_DART_SIDE = re.compile(r"정정|첨부추가|종속회사|자회사")      # 전에 낸 공시를 고친 것, 자회사의 일은 이 회사의 새 호재·악재로 치지 않아요
+
+
+def dart_fix(items):
+    """예전 기준으로 저장된 공시도 지금 기준으로 읽어요"""
+    return [dict(x, level="info") if x.get("level") != "info" and _DART_SIDE.search(x.get("title") or "") else x for x in items or []]
+
+
 def classify_report(name, dcfg):
+    if _DART_SIDE.search(name):
+        return "info"
     sp = dart_special(name)
     if sp:
         return sp
@@ -1262,13 +1272,15 @@ def daily_summary(rows):
     days = sorted(rows)[-260:]
     full = days[:-1]
     vols = [rows[x][3] for x in full[-20:] if rows[x][3]]
+    v60 = [rows[x][3] or 0 for x in full[-60:]]
     near = days[-SHAPE_DAYS:]   # 차트 모양·거래량을 보는 최근 구간 (시가·고가·저가·거래량)
     return {"o": [rows[x][4] for x in near], "h": [rows[x][1] for x in near], "l": [rows[x][2] for x in near],
             "v": [rows[x][3] for x in near], "f": [rows[x][5] for x in days[-25:]],
             "d": days, "c": [rows[x][0] for x in days],
             "hi52": max((rows[x][1] for x in days[-252:]), default=None),
             "lo52": min((rows[x][2] for x in days[-252:]), default=None),
-            "vol20": int(sum(vols) / len(vols)) if vols else None}
+            "vol20": int(sum(vols) / len(vols)) if vols else None,
+            "v60": int(sum(v60) / len(v60)) if len(v60) >= 40 else None}     # 장기 전망의 손바뀜 (어제까지 60거래일)
 
 
 def fetch_daily(tgt):
@@ -1298,8 +1310,8 @@ def fetch_daily(tgt):
             rows.update(got)
     if not rows:
         raise RuntimeError("일봉 없음")
+    full = rows
     if isinstance(tgt.get("bars"), dict):   # 대시보드 봉차트용
-        full = rows
         if kind in ("world_index", "us_stock"):   # 위 자료는 다섯 달쯤이라 차트에는 두 해치를 따로 받아요
             try:
                 end = now().date()
@@ -1311,7 +1323,11 @@ def fetch_daily(tgt):
                 full = rows
         tgt["bars"]["d"] = [[x, _cz(v[4]) or _cz(v[0]), _cz(v[1]), _cz(v[2]), _cz(v[0]), v[3]] + ([v[5]] if v[5] is not None else [])
                             for x, v in sorted(full.items())[-CHART_DAYS:]]
-    return daily_summary(rows)
+    s = daily_summary(rows)
+    if len(full) > len(rows):               # 짧은 자료(다섯 달)로는 1년 최고·최저를 알 수 없어서 긴 자료로 바꿔 넣어요
+        yr = [full[x] for x in sorted(full)[-252:]]
+        s["hi52"], s["lo52"] = max(v[1] for v in yr), min(v[2] for v in yr)
+    return s
 
 
 def _cz(v):
@@ -1890,11 +1906,11 @@ def outlook(e, closes, kind, ctx):
     good = sum(1 for x in nws if x[1] == "good")
     bad = sum(1 for x in nws if x[1] == "danger")
     if good != bad:
-        add(_clip((good - bad) * 6, -18, 18), "뉴스 분위기", f"최근 이틀 사건 보도 {len(nws)}건 중 호재 {good} · 주의 {bad}건이에요 (시세만 옮긴 기사는 뺐어요).")
+        add(_clip((good - bad) * 6, -18, 18), "뉴스 분위기", f"최근 이틀 사건 보도 {len(nws)}건 중 호재 {good} · 악재 {bad}건이에요 (시세만 옮긴 기사는 뺐어요).")
     dz = [x for x in ctx.get("dart", {}).get(code, []) if x.get("level") == "danger"]
     gd = [x for x in ctx.get("dart", {}).get(code, []) if x.get("level") == "good"]
     if dz:
-        add(-min(24, 12 * len(dz)), "주의 공시", f"최근 이틀 주의 공시 {len(dz)}건: " + _trim(dz[0].get("title", ""), 40))
+        add(-min(24, 12 * len(dz)), "악재 공시", f"최근 이틀 악재 공시 {len(dz)}건: " + _trim(dz[0].get("title", ""), 40))
     if gd:
         add(min(16, 8 * len(gd)), "호재 공시", f"최근 이틀 호재 공시 {len(gd)}건: " + _trim(gd[0].get("title", ""), 40))
     total = int(_clip(sum(f["p"] for f in F), -100, 100))
@@ -1907,6 +1923,193 @@ def outlook(e, closes, kind, ctx):
     if c.get("fr5") is not None and abs(c["fr5"]) >= 0.3:
         ids.append("fr+" if c["fr5"] > 0 else "fr-")
     return {"score": total, "label": label, "dir": d, "agree": [same, len(F)], "factors": F, "ids": ids}
+
+
+# ---------------------------------------------------------------- 장기 전망 (1년 안팎). 1~5일 전망과 재료가 달라요
+# 국내 2014~2025년 매달, 상장폐지된 회사까지 넣어 '1년 뒤 같은 날 시장보다 나았나'로 시험했어요. 조건: [점수, 이름, 시장 대비 %, 이긴 비율 %]
+# 정배열·6개월 상승률 같은 추세는 1년 뒤를 맞히지 못해 쓰지 않아요. 대시보드(longOf)도 같은 표예요 (바꾸면 둘 다 바꿔요)
+LONG_KR = {"sd1": (8, "주가가 잔잔함", 2.7, 59), "sd2": (4, "주가 움직임 보통", 4.0, 53), "sd4": (-20, "주가가 크게 출렁임", -13.2, 34),
+           "tn1": (8, "손바뀜 적음", 4.2, 58), "tn3": (-8, "손바뀜 많음", -2.8, 43), "tn4": (-20, "손바뀜 아주 많음", -12.4, 34),
+           "dh1": (4, "1년 고점에서 가까움", 2.4, 53), "dh3": (-6, "1년 고점에서 많이 내림", -3.7, 45), "dh4": (-14, "1년 고점에서 반 넘게 내림", -12.6, 37),
+           "mc4": (8, "규모가 큰 회사", 5.0, 62), "mc3": (5, "규모가 있는 회사", 2.4, 55), "mc1": (-6, "규모가 작은 회사", -3.8, 45)}
+LONG_DAYS = 90            # 장기 소식은 석 달 동안 봐요 (단기 소식은 이틀)
+LONG_WHY = {"공급계약": "매출이 여러 분기에 걸쳐 잡혀요", "수주": "매출이 여러 분기에 걸쳐 잡혀요", "자사주 소각": "주식 수가 줄어 한 주의 몫이 커져요", "흑자 전환": "돈을 버는 회사로 바뀌었다는 뜻이에요",
+            "실적": "이익이 이어서 늘고 있다는 뜻이에요", "배당": "해마다 주주에게 돌려주는 돈이 늘어요", "승인·임상": "새 매출이 생길 길이 열려요", "사업 진척": "만들 수 있는 양이나 팔 기술이 늘어요",
+            "투자": "몇 년 뒤 매출을 위한 지출이라, 당장은 비용이 먼저 나가요", "지분·인수": "사업 규모나 구조가 바뀌어요", "규제 완화": "사업 환경이 오래 달라져요", "정책": "사업 환경이 오래 달라져요",
+            "유상증자": "주식 수가 늘어 한 주의 몫이 줄어요. 과거 주식이 20% 넘게 늘어난 회사는 1년 뒤 시장보다 평균 10.6% 뒤처졌어요", "사채 발행": "나중에 주식으로 바뀌면 한 주의 몫이 줄어요",
+            "횡령·수사": "회사 숫자를 믿기 어려워져요", "거래정지·상폐": "주식을 팔지 못하게 될 수 있어요", "계약 해지": "잡혀 있던 매출이 사라져요", "실적 악화": "버는 힘이 약해졌다는 뜻이에요",
+            "적자": "버는 힘이 약해졌다는 뜻이에요", "규제": "사업 환경이 오래 달라져요", "제재": "영업을 못 하는 동안 매출이 비어요"}
+_SPAN_BIG = re.compile(r"장기 ?(공급|계약)|\d+ ?년(간|치| 동안)|대규모|초대형|역대 ?최대|사상 ?최대|창사 ?이래")
+_SPAN_RUN = re.compile(r"(분기|년|해) ?연속|연속 ?(흑자|성장|증가)|사상 ?최대|역대 ?최대|최대 ?(실적|매출|영업이익)|(가이던스|전망치)[^,…]{0,8}(상향|올려|높여)|턴어라운드")
+_SPAN_POL = re.compile(r"국책|보조금|세액 ?공제|세제 ?(혜택|지원)|육성|정부[^,…]{0,10}(지원|투자|예산)")
+
+
+def ev_span(title, level, dart=False, ratio=None):
+    """소식 하나의 수명 → 'long'(몇 달 넘게 실적·주식 수·사업에 남는 일) | 'short'(며칠 안에 가격에 반영되는 일) | ''(좋고 나쁨이 없는 소식)"""
+    if level not in ("good", "danger"):
+        return ""
+    t = title or ""
+    w = ev_word(t)
+    if not dart and ev_grade(t) in ("C", "D"):               # 기대·테마 기사와 시세 기사는 단기
+        return "short"
+    if not dart and _EV_MOVE.search(t) and w in ("", "실적", "흑자 전환", "승인·임상", "규제 완화", "투자", "배당", "실적 악화", "적자", "규제"):
+        return "short"                                       # 'OO 흑자 전환에 급등' 처럼 시세 기사에 이유로만 적힌 일은 이 회사의 일인지 알 수 없어요
+    if level == "danger":
+        return "long" if w in ("유상증자", "사채 발행", "횡령·수사", "거래정지·상폐", "계약 해지", "실적 악화", "적자", "규제") or (w == "제재" and "영업정지" in t) else "short"
+    if w in ("공급계약", "수주"):      # 큰 계약만 장기: 의무 공시(매출의 2.5~10% 넘는 계약)거나, 매출의 5% 이상이거나, 제목에 크기·기간이 적힌 것
+        if ratio is not None:
+            return "long" if ratio >= 5 else "short"
+        return "long" if (dart and "자율공시" not in t) or _SPAN_BIG.search(t) else "short"
+    if w in ("자사주 소각", "흑자 전환", "규제 완화", "투자"):
+        return "long"
+    if w == "실적":
+        return "long" if _SPAN_RUN.search(t) else "short"
+    if w == "배당":
+        return "long" if re.search(r"확대|인상|증액|늘려|늘린|상향|주주 ?환원", t) else "short"
+    if w == "승인·임상":
+        return "long" if re.search(r"품목|시판|신약|치료제|백신|(승인|허가) ?(획득|취득|완료)|성공|통과", t) else "short"
+    if w == "사업 진척":
+        return "long" if re.search(r"기술이전|기술수출|양산|준공|증설|공장", t) else "short"
+    if w == "지분·인수":
+        return "long" if re.search(r"인수|합병|M&A", t) else "short"
+    return "long" if _SPAN_POL.search(t) else "short"
+
+
+def ev_long_word(title):
+    return ev_word(title) or ("정책" if _SPAN_POL.search(title or "") else "")
+
+
+def long_events(cache, targets, news, dart_items, fin, ts):
+    """내 종목의 장기 소식을 석 달 동안 기억해요 → {코드: [[시각, 이름, 좋음·나쁨, 제목, 공시인가], …]} (최근 것부터)"""
+    mem = cache.setdefault("lev", {})
+    kinds = {t["code"]: t["kind"] for t in targets if t["kind"] in ("kr_stock", "us_stock") and t.get("type") != "etf"}
+    rows = []
+    for x in dart_items or []:
+        try:
+            at = datetime.fromisoformat(x.get("first_seen") or "").timestamp()
+        except ValueError:
+            continue
+        rows.append((x.get("stock_code"), at, x.get("title") or "", x.get("level"), True))
+    for code, items in (news or {}).items():
+        for x in items:
+            lv = ev_settle(x.get("title"), x.get("level"), False)[1]
+            rows.append((code, x.get("time") or 0, x.get("title") or "", lv, False))
+    near = {}
+    for code, at, title, lv, dart in rows:
+        if code not in kinds or ts - at > LONG_DAYS * 86400:
+            continue
+        if code not in near:
+            near[code] = deal_near([(a, t, d) for c, a, t, _, d in rows if c == code], fin_lookup(fin, kinds[code], code) if kinds[code] == "kr_stock" else None)
+        if ev_span(title, lv, dart, near[code](at, title, dart)) != "long":
+            continue
+        w, old = ev_long_word(title), mem.setdefault(code, [])
+        same = next((o for o in old if o[3] == title or (o[1] == w and o[2] == lv and abs(o[0] - at) < 14 * 86400)), None)      # 같은 일은 한 번만
+        if same is None:
+            old.append([int(at), w, lv, _trim(title, 90), int(dart)])
+        elif dart and not same[4]:
+            same[3], same[4] = _trim(title, 90), 1            # 보도로 먼저 알았으면 공시로 바꿔 적어요
+    for code in list(mem):
+        mem[code] = sorted((o for o in mem[code] if ts - o[0] <= LONG_DAYS * 86400), key=lambda o: -o[0])[:12]
+        if code not in kinds or not mem[code]:
+            del mem[code]
+    return mem
+
+
+def story_events(stories, row, ts):
+    """발굴 종목의 소식 묶음에서 장기 소식만 (모양은 long_events 와 같아요)"""
+    out, near = [], deal_near([(s.get("time") or ts, s.get("title"), s.get("dart")) for s in stories or []], row)
+    for s in stories or []:
+        w = ev_long_word(s.get("title"))
+        if s.get("gr") != "D" and ev_span(s.get("title"), s.get("level"), s.get("dart"), near(s.get("time") or ts, s.get("title"), s.get("dart"))) == "long" and not any(o[1] == w and o[2] == s["level"] for o in out):
+            out.append([int(s.get("time") or ts), w, s["level"], _trim(s.get("title"), 90), int(bool(s.get("dart")))])
+    return out
+
+
+def long_fin(e):
+    """재무로 보는 장기 점수 [(점수, 이름, 설명)]. 2024·2025년 실적으로 두 번 시험한 기준 (괄호 안은 1년 뒤 시장을 이긴 비율)"""
+    f, r, us = fin_of(e), e.get("fin"), e.get("currency") == "USD"
+    if not f:
+        return []
+    out, mc, T = [], e.get("mc"), "국내 시험에서" if us else "시험에서"
+    cap = mc / (1e6 if us else 1e8) if mc else None
+    q, cop, crev = r[15], r[17], r[16]
+    A = (crev, cop, r[19], r[20]) if q and (cop is not None or crev is not None) else (r[1], r[2], r[4], r[5])
+    ey = r[2] / cap * 100 if cap and r[2] is not None else None
+    if f["per"] is not None and f["per"] <= 10 or ey is not None and ey >= 10:
+        out.append((8, "이익에 비해 싼 편", (f"시가총액이 1년 순이익의 {f['per']:.1f}배예요(PER)." if f["per"] is not None and f["per"] <= 10 else f"시가총액이 1년 영업이익의 {100 / ey:.1f}배예요.") + f" {T} 이긴 경우 56~76%."))
+    if f["per"] is not None and f["per"] >= 50:
+        out.append((-6, "이익에 비해 비싼 편", f"시가총액이 1년 순이익의 {f['per']:.0f}배예요(PER). {T} 이긴 경우 40~42%."))
+    names = {x[1] for x in f["items"]}
+    if "순손실" in names:
+        out.append((-6, "순손실", next(x[3] for x in f["items"] if x[1] == "순손실") + f" {T} 이긴 경우 32~46%."))
+    if A[1] is not None and A[1] <= 0 and A[3] is not None:
+        out.append((-6, "영업 적자 전환" if A[3] > 0 else "영업 적자가 이어짐", f"{f['when']} 영업손실이 {fin_money(-A[1], us)}예요. {T} 이긴 경우 38~40%.".replace("원예요", "원이에요")))
+    if f["gr"] is not None and f["gr"] <= -10:
+        out.append((-4, "매출 감소", f"{f['when']} 매출이 1년 전보다 {f['gr']:+.0f}%예요. {T} 이긴 경우 36~45%."))
+    if A[1] is not None and A[3] is not None and A[3] > 0 and A[1] / A[3] - 1 >= 0.10:
+        out.append((3, "영업이익 증가", f"{f['when']} 영업이익이 1년 전보다 {(A[1] / A[3] - 1) * 100:+.0f}%예요. {T} 이긴 경우 52~55%."))
+    if f["opm"] is not None and f["opm"] >= 10:
+        out.append((4, "이익률 높음", f"매출 100 중 {f['opm']:.0f}이 영업이익으로 남아요. {T} 이긴 경우 55~59%."))
+    return out
+
+
+def long_label(s):
+    return "긍정적" if s >= 20 else "약간 긍정적" if s >= 10 else "부정적" if s <= -25 else "약간 부정적" if s <= -10 else "중립"
+
+
+def outlook_long(e, h, closes, evs, ts):
+    """장기 전망 → {s: 점수, l: 이름, f: [[점수, 이름, 설명]], sd, v60, ev}. ETF·중국 주식은 시험하지 못해 판단하지 않아요(None)."""
+    if e.get("type") == "etf" or is_cn(e.get("code")) or e.get("kind") not in ("kr_stock", "us_stock"):
+        return None
+    p, kr, F = e.get("price"), e["kind"] == "kr_stock", []
+    out = {"v60": h.get("v60")}
+    if not p or len(closes) < 61:
+        return dict(out, s=None, l="기록 부족", f=[])
+    if not kr and not e.get("fin"):          # 미국은 재무가 가장 중요한 재료라, 없으면 점수를 내지 않아요
+        return dict(out, s=None, l="재무 자료 없음", f=[])
+
+    def add(k, text):
+        pts, t, ex, win = LONG_KR[k]
+        F.append([pts, t, f"{text} 과거 이런 종목은 1년 뒤 시장보다 평균 {ex:+.1f}%, 이긴 경우 {win}%."])
+    near = closes[-121:]
+    rs = [b / a - 1 for a, b in zip(near, near[1:]) if a and a > 0]
+    m = sum(rs) / len(rs)
+    sd = out["sd"] = round(math.sqrt(sum((x - m) ** 2 for x in rs) / (len(rs) - 1)), 5)
+    dh = p / e["hi52"] - 1 if e.get("hi52") else 0
+    if kr:
+        if sd < 0.035 or sd >= 0.045:
+            add("sd1" if sd < 0.025 else "sd2" if sd < 0.035 else "sd4", f"하루에 보통 ±{sd * 100:.1f}%씩 움직여요(최근 여섯 달).")
+        n = e["mc"] / p if e.get("mc") else None
+        tn = h["v60"] / n * 100 if n and n > 1000 and h.get("v60") is not None else None
+        if tn is not None and (tn < 1 or tn >= 2):
+            add("tn1" if tn < 1 else "tn3" if tn < 4 else "tn4", f"석 달 동안 하루 평균 전체 주식의 {tn:.1f}%가 거래됐어요." if tn >= 0.1 else f"석 달 동안 하루 평균 전체 주식의 {tn:.2f}%가 거래됐어요.")
+        if dh >= -0.25 or dh < -0.40:
+            add("dh1" if dh >= -0.25 else "dh3" if dh >= -0.55 else "dh4", f"최근 1년 최고가보다 {-dh * 100:.0f}% 낮아요." if dh < -0.005 else "최근 1년 최고가 바로 아래예요.")
+        mc = e.get("mc")
+        if mc and (mc < 3e11 or mc >= 1e12):
+            add("mc1" if mc < 3e11 else "mc3" if mc < 5e12 else "mc4", f"시가총액이 {fin_money(mc / 1e8, False)}이에요.")
+    elif dh < -0.40:
+        F.append([-14 if dh < -0.55 else -6, "1년 고점에서 반 넘게 내림" if dh < -0.55 else "1년 고점에서 많이 내림",
+                  f"최근 1년 최고가보다 {-dh * 100:.0f}% 낮아요. 미국 대형주 시험에서 40% 넘게 내린 종목이 1년 뒤 시장을 이긴 경우는 35~39%였어요."])
+    F += [list(x) for x in long_fin(e)]
+    ev = [o for o in evs or [] if ts - o[0] <= LONG_DAYS * 86400][:6]
+    gp = sum(7 if o[4] else 5 for o in ev if o[2] == "good")
+    bp = sum(12 if o[1] in ("횡령·수사", "거래정지·상폐") else 8 if o[4] or o[1] in ("유상증자", "사채 발행") else 5 for o in ev if o[2] == "danger")
+    for pts, lv, nm in ((min(12, gp), "good", "장기 호재"), (-min(18, bp), "danger", "장기 악재")):
+        if pts:
+            xs = [o for o in ev if o[2] == lv]
+            why = LONG_WHY.get(xs[0][1])
+            F.append([pts, nm, f"석 달 안에 {len(xs)}건: " + " · ".join(dict.fromkeys((o[1] or ("좋은 소식" if lv == "good" else "걱정되는 소식")) + (" 공시" if o[4] else " 보도") for o in xs)) + "." + (f" {why}." if why else "")])
+    F.sort(key=lambda x: -abs(x[0]))
+    s = int(_clip(sum(x[0] for x in F), -100, 100))
+    out.update(s=s, l=long_label(s), f=F, ev=ev)
+    return out
+
+
+def long_line(lg):
+    """카드에 넣을 한 줄: '장기 전망 긍정적(+24): 손바뀜 적음 · 규모가 큰 회사'"""
+    xs = [x[1] for x in lg["f"] if (x[0] > 0) == (lg["s"] > 0)][:3]
+    return f"장기 전망 {lg['l']}({lg['s']:+d}): " + " · ".join(xs) + "."
 
 
 def outlook_ctx(indices, news, dart_items, fin=None):
@@ -1922,7 +2125,7 @@ def outlook_ctx(indices, news, dart_items, fin=None):
             continue
         if seen >= since:
             dart.setdefault(x.get("stock_code"), []).append(x)
-    return {"kr": avg(("KOSPI", "KOSDAQ")), "us": avg((".INX", ".IXIC")), "cn": avg((".SSEC", ".HSI")), "news": news, "dart": dart, "fin": fin or {}}
+    return {"kr": avg(("KOSPI", "KOSDAQ")), "us": avg((".INX", ".IXIC")), "cn": avg((".SSEC", ".HSI")), "news": news, "dart": dart, "fin": fin or {}, "lev": {}}
 
 
 OL_VER = 2          # 전망 계산을 바꾸면 올려요 (예전 방식의 기록과 섞이지 않게)
@@ -2071,6 +2274,9 @@ def market_entry(tgt, cache, ts, ctx=None):
             e["outlook"] = outlook(e, closes, tgt["kind"], ctx)
             e["ch"] = {k: (v if isinstance(v, (bool, int)) else round(v, 4)) for k, v in e["ch"].items() if v is not None}
             e["lv"] = price_levels(h, closes)
+            lg = outlook_long(e, h, closes, (ctx.get("lev") or {}).get(tgt["code"]), ts)
+            if lg:
+                e["lg"] = lg
         cut = max(0, len(days) - 63)
         sel = list(range(0, cut, 3)) + list(range(cut, len(days)))
         if sel:
@@ -3340,25 +3546,49 @@ def ev_amount(title):
         return None
 
 
+def deal_ratio(title, row):
+    """제목에 적힌 계약 금액 ÷ 지난해 매출 (%). 모르면 None"""
+    a = ev_amount(title)
+    return a / row[1] * 100 if a and row and row[1] and row[1] > 0 else None
+
+
+def deal_near(rows, row):
+    """[(시각, 제목, 공시인가)] → 공시로 나온 계약의 크기(매출 대비 %)를 사흘 안의 기사 금액에서 찾아 주는 함수. 여러 건이면 가장 큰 것"""
+    got = [(at, r) for at, t, d in rows for r in [None if d else deal_ratio(t, row)] if r is not None and ev_word(t) in ("공급계약", "수주")]
+
+    def f(at, title, dart):
+        r = deal_ratio(title, row)
+        if r is not None or not dart or ev_word(title) not in ("공급계약", "수주"):
+            return r
+        return max((x for a, x in got if abs(a - at) <= 3 * 86400), default=None)
+    return f
+
+
 def deal_line(stories, e):
     """공급계약·수주 금액이 지난해 매출의 몇 %인지 → (문장, 비율) 또는 None (국내, 재무 자료가 있을 때)"""
     row = e.get("fin")
     if e.get("currency") != "KRW" or not row or not row[1] or row[1] <= 0:
         return None
+    best = None
     for s in stories:
         if s.get("level") == "good" and re.search(r"단일판매|공급(?!망|과잉|부족)|계약|수주", s.get("title") or ""):
             a = ev_amount(s["title"])
-            if a and 1 <= a <= row[1] * 20:
-                r = a / row[1] * 100
-                size = "실적에 큰 계약이에요" if r >= 10 else "실적에 의미 있는 크기예요" if r >= 5 else "실적에 주는 영향은 작아요"
-                return f"계약 규모: {fin_money(a, False)}, {row[0]}년 매출의 {r:.1f}%로 {size}.", r
+            if a and 1 <= a <= row[1] * 20 and (best is None or a > best):       # 여러 건이면 가장 큰 계약
+                best = a
+    if best:
+        r = best / row[1] * 100
+        size = "실적에 큰 계약이에요" if r >= 10 else "실적에 의미 있는 크기예요" if r >= 5 else "실적에 주는 영향은 작아요"
+        return f"계약 규모: {fin_money(best, False)}, {row[0]}년 매출의 {r:.1f}%로 {size}.", r
     return None
 
 
 def fact_line(s):
-    """소식 하나 → '공급계약 공시: 제목' / '실적 보도 4곳: 제목'"""
+    """소식 하나 → '장기 호재 · 공급계약 공시: 제목' / '단기 호재 · 실적 보도 4곳: 제목'"""
     n = s.get("n", 1)
     lab = _fact_name(s) + (f" {n}곳" if n > 1 and not s.get("dart") else "")
+    sp = ev_span(s.get("title"), s.get("level"), s.get("dart"), s.get("ratio"))
+    if sp:                                                                   # 며칠짜리 소식인지, 몇 달 넘게 가는 소식인지 먼저 적어요
+        lab = ("장기 " if sp == "long" else "단기 ") + ("호재" if s.get("level") == "good" else "악재") + " · " + re.sub(r"^(호재|주의) ", "", lab)
     title = re.sub(r"^\s*\[[^\]]{1,12}\]\s*", "", s.get("title") or "")      # '[특징주]' 같은 머리말은 떼요
     if s.get("dart"):
         title = title.split(" · ")[-1]                                       # 공시 제목 앞의 회사 이름도 떼요
@@ -3437,6 +3667,9 @@ def classify_pick(e, news, sc):
     pros, cons = [], []
     for s in st:
         s.setdefault("gr", ev_grade(s.get("title"), s.get("dart")))
+    near = deal_near([(s.get("time") or time.time(), s.get("title"), s.get("dart")) for s in st], e.get("fin") if e.get("currency") == "KRW" else None)
+    for s in st:
+        s["ratio"] = near(s.get("time") or time.time(), s.get("title"), s.get("dart"))
     good = [s for s in st if s["level"] == "good" and s["gr"] != "D"]
     bad = [s for s in st if s["level"] == "danger" and s["gr"] != "D"]
     good.sort(key=lambda s: s["gr"])                          # 공시 → 사건 보도 → 기대·테마 기사 순서
@@ -3451,7 +3684,7 @@ def classify_pick(e, news, sc):
     if hot and hot.startswith("급하게"):
         cons.append(hot)
     for f in (ol.get("factors") or []):
-        if f["t"] in ("뉴스 분위기", "호재 공시", "주의 공시"):
+        if f["t"] in ("뉴스 분위기", "호재 공시", "악재 공시"):
             continue
         (pros if f["p"] > 0 else cons).append(f"{f['t']}: {f['why']}")
     fin = fin_of(e)
@@ -3463,6 +3696,9 @@ def classify_pick(e, news, sc):
     calm = kr and not hot and c.get("t") is not None and c["t"] < 70 and (c.get("turn") or 0) < 3
     if calm and ns > 0:
         pros.append(calm_line(c))
+    lg = e.get("lg") or {}
+    if lg.get("s") is not None and (lg["s"] >= 20 or lg["s"] <= -25):
+        (pros if lg["s"] > 0 else cons).append(long_line(lg))
     total = int(round(60 * math.tanh(ns / 12) + 0.6 * _clip(osc, -60, 60) + (fin["p"] if fin else 0)))
     nmin = float(sc.get("news_min", 2.5))
     top = fact_word(facts[0]) if facts else fact_word(good[0]) if good else "좋은 소식"
@@ -3502,7 +3738,7 @@ def classify_pick(e, news, sc):
         strong = any(s["strong"] and (s.get("dart") or s["n"] >= 3) for s in facts)
     elif verdict == "risk" and total <= float(sc.get("instant_risk_score", -35)):
         strong = any(s["strong"] and (s.get("dart") or s["n"] >= 2) for s in bad)
-    return {"verdict": verdict, "score": total, "lead": lead, "rsn": rsn, "pros": pros[:4], "cons": cons[:4], "chk": level_text(e), "strong": strong}
+    return {"verdict": verdict, "score": total, "lead": lead, "rsn": rsn, "pros": pros[:5], "cons": cons[:5], "chk": level_text(e), "strong": strong}
 
 
 def _iga(w):
@@ -3567,8 +3803,8 @@ def sell_proof(e, kinds, gap):
     ex, win, name = (SELL_KR if kr else SELL_US)[k]
     where = "" if kr else "미국 대형주 시험에서 "
     if win <= 45:
-        return "strong", f"팔 근거가 뚜렷해요. {where}{name}은 5일 뒤 시장보다 평균 {abs(ex):.1f}% 뒤처졌고, 이긴 경우는 {win}%뿐이었어요."
-    return "weak", f"서둘러 팔 근거는 약해요. {where}{name}은 5일 뒤 시장과 비슷했어요(평균 {ex:+.1f}%, 이긴 경우 {win}%)."
+        return "strong", f"매도 근거가 뚜렷해요. {where}{name}은 5일 뒤 시장보다 평균 {abs(ex):.1f}% 뒤처졌고, 이긴 경우는 {win}%뿐이었어요."
+    return "weak", f"매도 근거가 약해요. {where}{name}은 5일 뒤 시장과 비슷했어요(평균 {ex:+.1f}%, 이긴 경우 {win}%)."
 
 
 def review_holding(e, comp, closes, sc, ctx_news, ctx_dart):
@@ -3630,9 +3866,12 @@ def review_holding(e, comp, closes, sc, ctx_news, ctx_dart):
         add(1, "badnews", fact_line({"title": bz[0].get("title", ""), "n": bz[0].get("nsrc", 1), "level": "danger"}))
     # 20일선 아래로 내려온 것은 시험에서 뒤따르는 하락이 없어서, 무게 없이 알려만 드려요
     if ma20 and p < ma20 and ((gain is not None and gain > 0) or dd <= -trail):
-        add(1, "break", f"20일 평균 아래: {P(ma20)}보다 {(1 - p / ma20) * 100:.1f}% 낮아요. 이것만으로는 팔 근거가 안 돼요.")
+        add(1, "break", f"20일 평균 아래: {P(ma20)}보다 {(1 - p / ma20) * 100:.1f}% 낮아요. 이것만으로는 매도 근거가 안 돼요.")
     if ol and ol.get("score", 0) <= -20:
         add(1, "trend", f"단기 전망: '{ol.get('label')}'({ol.get('score')})이에요.")
+    lg = e.get("lg") or {}
+    if lg.get("s") is not None and lg["s"] <= -25:
+        add(1, "long", long_line(lg))
     weight = sum(x["w"] for x in sell)
     primary = {"profit", "trail", "stop", "bad"} & set(kinds)
     if weight < int(sc.get("sell_min", 3)) or not primary:
@@ -3647,6 +3886,8 @@ def review_holding(e, comp, closes, sc, ctx_news, ctx_dart):
     gz = [x for x in ctx_news.get(code, []) if x.get("level") == "good" and (x.get("time") or 0) >= since and ev_grade(x.get("title")) == "B"]
     if gz:
         hold.insert(0, fact_line({"title": gz[0].get("title", ""), "n": gz[0].get("nsrc", 1), "level": "good"}))
+    if lg.get("s") is not None and lg["s"] >= 20:
+        hold.append(long_line(lg))
     if fin and fin["g"] == "좋음":
         hold.append(fin_line(fin, "pos"))
     if kr and c.get("t") is not None and c["t"] < 70 and (c.get("turn") or 0) < 3 and "hot" not in kinds:
@@ -4057,7 +4298,7 @@ def _tags_of(items, n):
     return ", ".join(_trim(str(x).split(": ", 1)[0], 18) for x in (items or [])[:n])
 
 
-SELL_GRADE = {"strong": "팔 근거 뚜렷", "weak": "팔 근거 약함", "none": "시험 자료 없음"}
+SELL_GRADE = {"strong": "매도 근거 뚜렷", "weak": "매도 근거 약함", "none": "시험 자료 없음"}
 
 
 def embed_sell(r, instant=False):
@@ -4473,6 +4714,7 @@ class Radar:
             if skip(c["code"]):
                 continue
             kind = "kr_stock" if c["mkt"] == "kr" else "us_stock"
+            ctx2["lev"] = {c["code"]: story_events(c.get("stories"), fin_lookup(self.fin, kind, c["code"]) if kind == "kr_stock" else None, ts)}
             e = market_entry({"kind": kind, "code": c["code"], "name": c["name"], "held": False,
                               "type": {"kr": "stock", "cn": "cn"}.get(c["mkt"], "us")}, cache, ts, ctx2)
             if e.get("missing"):
@@ -5293,8 +5535,12 @@ class Radar:
 
         stamps = [q.get("at", 0) for q in cache["q"].values()]
         idx_entries = [market_entry(x, cache, ts) for x in targets if x["kind"] not in ("kr_stock", "us_stock")]
-        dart_items = (load_json(DATA_PATH, {}) or {}).get("dart", [])
+        dart_items = dart_fix((load_json(DATA_PATH, {}) or {}).get("dart", []))
         ctx = outlook_ctx(idx_entries, news, dart_items, self.fin)
+        try:
+            ctx["lev"] = long_events(cache, targets, news, dart_items, self.fin, ts)
+        except Exception as e:  # noqa: BLE001 - 장기 소식 정리 문제로 시세가 멈추면 안 돼요
+            log(f"장기 소식 정리 오류: {e!r}")
         stk_entries = [market_entry(x, cache, ts, ctx) for x in targets if x["kind"] in ("kr_stock", "us_stock")]
         comps = {c["stock_code"]: c for c in self.cfg.get("dart", {}).get("companies", [])}
         for e in stk_entries:
