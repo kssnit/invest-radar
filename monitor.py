@@ -43,7 +43,7 @@ try:
 except ImportError:  # 윈도우
     fcntl = None
 
-VERSION = "2.22.0-phone"
+VERSION = "2.22.1-phone"
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -1859,6 +1859,19 @@ def chart_read(h, q, kind, code):
     return out
 
 
+def flow_f5(rows, q):
+    """최근 닷새 외국인 순매수 ÷ 전체 주식 수 (%). 자료가 닷새가 안 되면 None"""
+    ds, shares = sorted(rows or {})[-5:], ((q or {}).get("mcap") or 0) / ((q or {}).get("price") or 1)
+    v = [rows[d][1] for d in ds]
+    return round(sum(v) / shares * 100, 2) if len(v) == 5 and None not in v and shares > 1000 else None
+
+
+def fr_move(c):
+    """외국인 보유율의 닷새 변화. 실제로 사고판 방향과 어긋나면(보유율이 늦게 올라온 때) None"""
+    a, b = (c or {}).get("fr5"), (c or {}).get("ff5")
+    return None if a is None or (b is not None and a * b < 0) else a
+
+
 def jumped(c):
     """높게 시작했나: 어제보다 5% 넘게, 또는 어제도 5% 넘게 오르고 오늘 2% 넘게 높게 시작.
     2014~2026년 국내 과열 아닌 종목 25,861건: 62%가 시작한 값보다 내려서 끝났고, 13년 모두 같은 날 다른 종목보다 뒤처졌어요"""
@@ -1867,7 +1880,7 @@ def jumped(c):
 
 
 def jump_text(c):
-    return f"어제보다 {c['gap'] * 100:+.1f}% 높게 시작했어요" + (f"(어제도 {c['r1'] * 100:+.1f}%)" if c["gap"] < 0.05 else "") + "."
+    return f"전날보다 {c['gap'] * 100:+.1f}% 높게 시작했어요" + (f"(전날도 {c['r1'] * 100:+.1f}%)" if c["gap"] < 0.05 else "") + "."
 
 
 def sent_factors(c, kind, code, etf, pct):
@@ -1889,7 +1902,7 @@ def sent_factors(c, kind, code, etf, pct):
             add(SENT_KR, "turn3" if turn >= 10 else "turn2" if turn >= 5 else "turn1",
                 f"닷새 동안 하루 평균 전체 주식의 {turn:.1f}%가 거래됐어요. 짧게 사고파는 사람이 많아요.")
         if pct is not None and pct >= 10 and (c.get("vr") or 0) >= 3:
-            add(SENT_KR, "surge", f"오늘 {pct:+.1f}%, 거래량 평소의 {c['vr']:.1f}배예요.")
+            add(SENT_KR, "surge", f"하루 새 {pct:+.1f}%, 거래량 평소의 {c['vr']:.1f}배예요.")
         elif c.get("brk") and (c.get("vr") or 0) >= 1.5:
             add(SENT_KR, "brk", f"거래량 {c['vr']:.1f}배로 20일 최고가를 넘었어요. 이때 따라 사면 불리했어요.")
         if jumped(c):
@@ -1905,7 +1918,7 @@ def too_hot(e, sc):
     """따라 사기엔 이미 많이 몰린 상태인가 → 이유 문장 (아니면 None)"""
     pct, rsi, c = e.get("pct"), (e.get("ind") or {}).get("rsi"), e.get("ch") or {}
     if pct is not None and pct >= float(sc.get("chase_pct", 12)):
-        return f"급하게 오름: 오늘만 {pct:+.1f}%예요. 따라 사면 되돌림에 물리기 쉬워요."
+        return f"급하게 오름: 하루 새 {pct:+.1f}%예요. 따라 사면 되돌림에 물리기 쉬워요."
     if e.get("kind") == "kr_stock" and e.get("type") != "etf":
         if (c.get("turn") or 0) >= 5:
             return "거래가 지나치게 몰려 있어요."
@@ -1949,7 +1962,7 @@ def outlook(e, closes, kind, ctx):
     same = sum(1 for f in F if (f["p"] > 0) == (total > 0)) if total else 0
     F.sort(key=lambda f: -abs(f["p"]))
     # 채점용 꼬리표: 점수에 넣은 신호와, 아직 시험 중인 외국인 지분 변화
-    if c.get("fr5") is not None and abs(c["fr5"]) >= 0.3:
+    if abs(fr_move(c) or 0) >= 0.3:
         ids.append("fr+" if c["fr5"] > 0 else "fr-")
     return {"score": total, "label": label, "dir": d, "agree": [same, len(F)], "factors": F, "ids": ids}
 
@@ -2284,7 +2297,7 @@ def market_entry(tgt, cache, ts, ctx=None):
         e["ses"] = ses
     pts = [p for p in (cache.get("i", {}).get(key) or []) if not ses or p[0] >= ses[0] - 600]
     if tgt["kind"] == "marketindex":
-        pts = [p for p in pts if p[0] >= ts - 24 * 3600]
+        pts = [p for p in pts if p[0] >= pts[-1][0] - 24 * 3600]      # 마지막 값부터 하루 (쉬는 날에도 마지막 흐름이 남아요)
     if len(pts) >= 2:
         idx = _thin_idx(len(pts), 80 if tgt["kind"] in ("kr_stock", "us_stock") else 120)
         e["t0"] = pts[idx[0]][0]
@@ -2303,6 +2316,8 @@ def market_entry(tgt, cache, ts, ctx=None):
         e["hi52"], e["lo52"], e["vol20"] = r(max(hi)), r(min(lo)), h.get("vol20")
         if ctx is not None and tgt["kind"] in ("kr_stock", "us_stock"):
             e["ch"] = chart_read(h, q, tgt["kind"], tgt["code"])
+            if tgt["kind"] == "kr_stock":
+                e["ch"]["ff5"] = flow_f5((ctx.get("flow") or {}).get(tgt["code"]), q)
             e["outlook"] = outlook(e, closes, tgt["kind"], ctx)
             e["ch"] = {k: (v if isinstance(v, (bool, int)) else round(v, 4)) for k, v in e["ch"].items() if v is not None}
             e["lv"] = price_levels(h, closes)
@@ -3728,7 +3743,7 @@ def classify_pick(e, news, sc):
     calm = kr and not hot and c.get("t") is not None and c["t"] < 70 and (c.get("turn") or 0) < 3
     if calm and ns > 0:
         pros.append(calm_line(c))
-    if kr and (c.get("p5") or 0) >= 0.05 and (c.get("fr5") or 0) <= -0.5:
+    if kr and (c.get("p5") or 0) >= 0.05 and (fr_move(c) or 0) <= -0.5:
         cons.append(f"외국인은 파는 중: 닷새 새 값은 {c['p5'] * 100:+.0f}%인데 외국인 보유율은 {c['fr5']:+.1f}%p예요. 과거 이런 종목이 20거래일 뒤 시장을 이긴 경우는 42%였어요.")
     lg = e.get("lg") or {}
     if lg.get("s") is not None and (lg["s"] >= 20 or lg["s"] <= LONG_BAD):
@@ -3759,8 +3774,8 @@ def classify_pick(e, news, sc):
             rsn = "기록 부족"
             lead = f"{_iga(top)} 있지만 가격 기록이 짧아, 이미 몰린 상태인지 확인하지 못했어요."
         elif pct is not None and pct <= -3:
-            rsn = "오늘 급락"
-            lead = f"{_iga(top)} 있는데도 오늘 {abs(pct):.1f}% 내렸어요. 내림세가 멈추는지 먼저 보세요."
+            rsn = "하루 급락"
+            lead = f"{_iga(top)} 있는데도 하루 새 {abs(pct):.1f}% 내렸어요. 내림세가 멈추는지 먼저 보세요."
         elif osc <= -8:
             rsn = "신호 나쁨"
             lead = f"{_iga(top)} 있지만 심리·거래량 신호가 나빠요. 서두를 자리가 아니에요."
@@ -3798,7 +3813,7 @@ def hot_word(e, sc):
     """무엇이 과열인지 짧게"""
     pct, c, rsi = e.get("pct"), e.get("ch") or {}, (e.get("ind") or {}).get("rsi")
     if pct is not None and pct >= float(sc.get("chase_pct", 12)):
-        return f"오늘 {pct:+.1f}%"
+        return f"하루 새 {pct:+.1f}%"
     if e.get("kind") == "kr_stock" and e.get("type") != "etf":
         if (c.get("turn") or 0) >= 5:
             return f"하루 거래 {c['turn']:.1f}%"
@@ -3878,7 +3893,7 @@ def review_holding(e, comp, closes, sc, ctx_news, ctx_dart):
         add(3, "profit", f"많이 오름: {len(look)}거래일 최저 {P(low)} → 지금 {P(p)} ({(p / low - 1) * 100:+.0f}%). 고점 바로 아래예요.")
     # 막 꺾인 경우만 (최근 20거래일 안의 고점에서 8~20% 하락). 이미 한참 빠진 종목을 매일 알리진 않아요.
     if -trail * 2.5 < dd <= -trail and peak_ago <= 20 and ((gain is not None and gain > 0) or (gain is None and run >= 20)):
-        add(3, "trail", f"고점에서 {dd:.1f}%: {'오늘' if not peak_ago else str(peak_ago) + '거래일 전'} {P(peak)} → 지금 {P(p)}.")
+        add(3, "trail", f"고점에서 {dd:.1f}%: {'최근 거래일' if not peak_ago else str(peak_ago) + '거래일 전'} {P(peak)} → 지금 {P(p)}.")
     if gain is not None and gain <= stop:
         add(3, "stop", f"손실 {gain:.1f}%: 평단가 {P(buy)} → 지금 {P(p)}. 정해 둔 기준({stop:.0f}%)에 닿았어요.")
     rsi, ma20 = ind.get("rsi"), ind.get("ma20")
@@ -3932,7 +3947,7 @@ def review_holding(e, comp, closes, sc, ctx_news, ctx_dart):
         hold.append(fin_line(fin, "pos"))
     if kr and c.get("t") is not None and c["t"] < 70 and (c.get("turn") or 0) < 3 and "hot" not in kinds:
         hold.append(calm_line(c))
-    if (c.get("fr5") or 0) >= 0.3:
+    if (fr_move(c) or 0) >= 0.3:
         hold.append(f"외국인 매수: 보유율이 닷새 새 {c['fr5']:+.1f}%p 늘어 {c['fr']:.1f}%예요.")
     hold = hold[:3]
     word = "정리 검토"
@@ -4986,15 +5001,14 @@ class Radar:
             if ses and ses[0] + 600 <= ts <= ses[1] + 3600:           # 장중 30분마다 시장 전체 수급 (10시 신호를 나중에 시험하려고)
                 slot = f"{t.hour:02d}:{t.minute // 30 * 30:02d}"
                 for k in ("KOSPI", "KOSDAQ"):
-                    day = IX.setdefault(k, {}).setdefault(t.strftime("%Y%m%d"), {})
-                    if slot not in day:
+                    day, seen = (IX.get(k) or {}).get(t.strftime("%Y%m%d")) or {}, f"ix:{k}:{t:%m%d}{slot}"
+                    if slot not in day and seen not in self.flow_skip:
+                        self.flow_skip[seen] = 1
                         x = (json.loads(naver_get(f"https://m.stock.naver.com/api/index/{k}/integration", referer="https://m.stock.naver.com/")) or {}).get("dealTrendInfo") or {}
                         v = [_n(x.get(a)) for a in ("personalValue", "foreignValue", "institutionalValue")]
                         if v[1] is not None and re.sub(r"\D", "", str(x.get("bizdate") or "")) == t.strftime("%Y%m%d"):
-                            day[slot] = v
+                            IX.setdefault(k, {}).setdefault(t.strftime("%Y%m%d"), {})[slot] = v
                             new_any = True
-                        else:
-                            day[slot] = None
             codes = [k.split(":")[1] for k in self.mcache.get("q", {}) if k.startswith("kr_stock:")]
             etf = {str(x.get("code")) for x in self.cfg.get("companies") or [] if x.get("type") == "etf"}
             final = t.strftime("%Y%m%d") if t.hour >= 18 and t.weekday() < 5 else ""        # 그날 값은 저녁에 확정돼요
@@ -5647,6 +5661,7 @@ class Radar:
         idx_entries = [market_entry(x, cache, ts) for x in targets if x["kind"] not in ("kr_stock", "us_stock")]
         dart_items = dart_fix((load_json(DATA_PATH, {}) or {}).get("dart", []))
         ctx = outlook_ctx(idx_entries, news, dart_items, self.fin)
+        ctx["flow"] = self.flow.get("c") or {}
         try:
             ctx["lev"] = long_events(cache, targets, news, dart_items, self.fin, ts)
         except Exception as e:  # noqa: BLE001 - 장기 소식 정리 문제로 시세가 멈추면 안 돼요
