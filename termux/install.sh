@@ -60,6 +60,8 @@ if [ -n "$GITHUB_REPO" ]; then
   ask GITHUB_TOKEN      "⑤ GitHub 토큰 (github_pat_ 로 시작)" 1
 fi
 
+# 다른 명령으로 넣은 값(카카오·SEC 이메일 등)은 그대로 둬요
+KEEP="$([ -f "$ENV_FILE" ] && grep -vE '^(DART_API_KEY|DATA_GO_KR_KEY|DISCORD_WEBHOOK_URL|GITHUB_REPO|GITHUB_TOKEN)=' "$ENV_FILE" | grep -v '^$')"
 umask 077
 cat > "$ENV_FILE" <<EOF
 DART_API_KEY=$DART_API_KEY
@@ -68,6 +70,7 @@ DISCORD_WEBHOOK_URL=$DISCORD_WEBHOOK_URL
 GITHUB_REPO=$GITHUB_REPO
 GITHUB_TOKEN=$GITHUB_TOKEN
 EOF
+[ -n "$KEEP" ] && printf '%s\n' "$KEEP" >> "$ENV_FILE"
 chmod 600 "$ENV_FILE"
 umask 022
 echo "✅ 키 저장 완료 ($ENV_FILE, 이 휴대폰에만 저장돼요)"

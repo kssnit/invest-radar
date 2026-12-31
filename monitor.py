@@ -43,7 +43,7 @@ try:
 except ImportError:  # 윈도우
     fcntl = None
 
-VERSION = "2.22.1-phone"
+VERSION = "2.22.2-phone"
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -6223,6 +6223,36 @@ def set_env_values(values):
         pass
 
 
+def setup_sec(ask=input):
+    """미국 재무제표용 연락처: 이메일을 물어보고, SEC 에서 바로 받아지는지 확인한 뒤 이 휴대폰의 .env 에만 적어요."""
+    old = os.environ.get("SEC_CONTACT", "").strip()
+    print("미국 증권거래위원회(SEC)는 자료를 받는 사람의 이메일을 요청에 적어 달라고 해요.")
+    print("이메일은 이 휴대폰의 .env 에만 저장되고 GitHub 에는 올라가지 않아요. SEC 에 자료를 요청할 때만 함께 보내요.")
+    try:
+        mail = ask("이메일 주소" + (" [엔터 = 기존 값 유지]" if old else "") + ": ").strip() or old
+    except (EOFError, KeyboardInterrupt):
+        mail = ""
+    if not re.fullmatch(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", mail):
+        print("❌ 이메일 모양이 아니에요. 저장하지 않았어요. 다시 하려면: radar sec")
+        return 1
+    print("SEC 에서 받아지는지 확인하는 중...")
+    try:
+        n, err = len(sec_get(SEC_TICKERS, mail).get("data") or []), None
+    except Exception as e:  # noqa: BLE001
+        n, err = 0, e
+    if err is None and n < 1000:
+        err = f"회사 목록이 {n}개뿐이에요"
+    if getattr(err, "code", 0) == 403:
+        print("❌ 이 이메일로도 SEC 가 막았어요 (403). 저장하지 않았어요. 10분쯤 뒤에 다시 하거나 다른 이메일로 해 보세요.")
+        return 1
+    set_env_values({"SEC_CONTACT": mail})
+    if err is not None:
+        print(f"⚠️ 이메일은 저장했지만 지금은 확인하지 못했어요: {_trim(str(err), 120)}")
+        return 0
+    print(f"✅ 연결됐어요 (미국 상장사 {n:,}개 확인). 재무제표는 봇이 몇 분에 걸쳐 나눠 받아요.")
+    return 0
+
+
 KOE_HINT = {
     "KOE006": "리다이렉트 URI가 등록되지 않았어요. [앱] > [플랫폼 키] > [REST API 키]에 아래 주소를 그대로 등록하세요",
     "KOE004": "카카오 로그인이 꺼져 있어요. [카카오 로그인] > [사용 설정]에서 상태를 ON으로 바꾸세요",
@@ -6295,10 +6325,13 @@ def main():
     p.add_argument("--setup-github", action="store_true", help="저장소에 대시보드·설정·감시 파일 올리기")
     p.add_argument("--kakao-setup", action="store_true", help="카카오톡 '나에게 보내기' 연결")
     p.add_argument("--kakao-reset", action="store_true", help="카카오 키부터 다시 넣고 연결")
+    p.add_argument("--sec-setup", action="store_true", help="미국 재무제표용 이메일 넣기 (SEC)")
     p.add_argument("--kakao-test", action="store_true", help="카카오톡 테스트 메시지 보내기")
     args = p.parse_args()
     load_dotenv()
 
+    if args.sec_setup:
+        return setup_sec()
     if args.kakao_setup or args.kakao_reset:
         return setup_kakao(reset=args.kakao_reset)
     if args.kakao_test:
