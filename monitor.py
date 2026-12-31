@@ -43,7 +43,7 @@ try:
 except ImportError:  # 윈도우
     fcntl = None
 
-VERSION = "2.22.2-phone"
+VERSION = "2.22.3-phone"
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -3465,6 +3465,7 @@ def fin_reports(d):
 
 SEC_TICKERS = "https://www.sec.gov/files/company_tickers_exchange.json"
 SEC_FRAME = "https://data.sec.gov/api/xbrl/frames/us-gaap/{tag}/USD/{per}.json"
+SEC_VER = 2        # 읽는 방법을 바꾸면 올려요 (일주일을 기다리지 않고 다시 받게)
 SEC_REV = ("Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax")
 
 
@@ -3490,6 +3491,8 @@ def sec_plan(d):
     for tag in SEC_REV + ("OperatingIncomeLoss", "NetIncomeLoss"):
         jobs += [(tag, f"CY{year}"), (tag, f"CY{year - 1}")]
         jobs += [(tag, f"CY{y}Q{i}") for y in (qy, qy - 1) for i in range(1, qn + 1)]
+        if not (3, 10) <= md < (8, 15):          # 6~9월에 결산하는 회사(애플·마이크로소프트·마이크론 등)는 그다음 해 연간 실적이 이미 나와 있어요
+            jobs.append((tag, f"CY{year + 1}"))
     jobs.append(("OperatingIncomeLoss", f"CY{year - 2}"))
     inst = f"CY{qy}Q{qn}I" if qn else f"CY{year}Q4I"
     jobs += [(t, inst) for t in ("Assets", "Liabilities", "StockholdersEquity")]
@@ -3507,16 +3510,23 @@ def sec_rows(tick, got, year, qy, qn, inst):
         def cum(tag, y):
             xs = [v(tag, f"CY{y}Q{i}") for i in range(1, qn + 1)]
             return sum(xs) if xs and all(x is not None for x in xs) else None
-        rev = SEC_REV[0] if v(SEC_REV[0], f"CY{year}") is not None else SEC_REV[1]
-        r = [year]
-        for y in (year, year - 1, year - 2):
+
+        def rv(y):                               # 매출 항목 이름이 회사마다 달라요: 그해와 전해가 모두 있는 것부터 (다른 항목끼리 견주지 않게)
+            ks = [k for k in SEC_REV if v(k, f"CY{y}") is not None]
+            return next((k for k in ks if v(k, f"CY{y - 1}") is not None), ks[0] if ks else SEC_REV[1])
+        rev, y0 = rv(year), year
+        c = [mm(cum(k, y)) for y in (qy, qy - 1) for k in (rev, "OperatingIncomeLoss", "NetIncomeLoss")]
+        has = qy > year and any(x is not None for x in c[:3])
+        if not has and v("NetIncomeLoss", f"CY{year + 1}") is not None and (
+                v(rv(year + 1), f"CY{year + 1}") is not None or v("OperatingIncomeLoss", f"CY{year + 1}") is not None):
+            y0, rev = year + 1, rv(year + 1)     # 올해 분기를 1~3분기로 맞출 수 없는 회사: 가장 최근 연간 실적으로
+        r = [y0]
+        for y in (y0, y0 - 1, y0 - 2):
             r += [mm(v(rev, f"CY{y}")), mm(v("OperatingIncomeLoss", f"CY{y}")), mm(v("NetIncomeLoss", f"CY{y}"))]
         a, li, eq = v("Assets", inst), v("Liabilities", inst), v("StockholdersEquity", inst)
         if li is None and a is not None and eq is not None:
             li = a - eq
         r += [mm(a), mm(li), mm(eq), None, 1 if r[2] is None else 0]
-        c = [mm(cum(k, y)) for y in (qy, qy - 1) for k in (rev, "OperatingIncomeLoss", "NetIncomeLoss")]
-        has = qy > year and any(x is not None for x in c[:3])
         r += [qy * 10 + qn if has else 0] + (c if has else [None] * 6)
         if sum(x is not None for x in r[1:14]) >= 4:
             out[t] = r
@@ -5129,7 +5139,7 @@ class Radar:
         """미국 상장사: SEC 가 항목별로 모아 둔 표를 한 장씩 받아 합쳐요 (일주일에 한 번)"""
         m = self.fin.setdefault("meta", {})
         if self.fin_us is None:
-            if ts - m.get("us_at", 0) < 7 * 86400:
+            if ts - m.get("us_at", 0) < 7 * 86400 and m.get("us_v") == SEC_VER:
                 return False
             # SEC 는 '이름 이메일' 모양으로 누가 받는지 밝히라고 해요. .env 에 SEC_CONTACT=이메일 을 적으면 그걸로 알려요
             owner = self.gh.repo.split("/")[0] if self.gh else "personal"
@@ -5142,6 +5152,7 @@ class Radar:
                 raise RuntimeError(f"미국 상장사 목록이 {len(tick)}개뿐이에요")
             jobs, year, qy, qn, inst = sec_plan(datetime.fromtimestamp(ts, KST).date())
             self.fin_us = {"jobs": jobs, "got": {}, "tick": tick, "ciks": set(tick.values()), "key": (year, qy, qn, inst), "who": who}
+            m.pop("us_err", None)                # 연결됐으니 예전 오류 표시는 지워요
             return True
         w = self.fin_us
         if w["jobs"]:
@@ -5161,7 +5172,7 @@ class Radar:
             raise RuntimeError(f"미국 재무가 {len(rows)}개뿐이에요")
         self.fin["us"] = rows
         m.pop("us_err", None)
-        m.update(us_at=int(ts), us_n=len(rows))
+        m.update(us_at=int(ts), us_n=len(rows), us_v=SEC_VER)
         log(f"미국 재무 요약 갱신: {len(rows)}개")
         self.fin_save()
         return True
