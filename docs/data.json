@@ -1,6 +1,6 @@
 {
  "title": "내 투자 레이더",
- "saved_at": "2026-12-31T12:56:11+09:00",
+ "saved_at": "2026-12-31T13:17:16+09:00",
  "status": {
   "dart": {
    "state": "ok",
@@ -24,6 +24,18 @@
   }
  },
  "dart": [
+  {
+   "id": "20261231900282",
+   "corp": "현대무벡스",
+   "stock_code": "319400",
+   "title": "[기재정정]단일판매ㆍ공급계약체결",
+   "date": "2026-12-31",
+   "filer": "현대무벡스",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261231900282",
+   "level": "info",
+   "held": true,
+   "first_seen": "2026-12-31T13:17:16+09:00"
+  },
   {
    "id": "20261231000024",
    "corp": "삼성전자",
@@ -2411,18 +2423,6 @@
    "level": "info",
    "held": true,
    "first_seen": "2026-11-30T13:59:32+09:00"
-  },
-  {
-   "id": "20261130000893",
-   "corp": "삼성전자",
-   "stock_code": "005930",
-   "title": "임원ㆍ주요주주특정증권등소유상황보고서",
-   "date": "2026-11-30",
-   "filer": "장종각",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261130000893",
-   "level": "info",
-   "held": true,
-   "first_seen": "2026-11-30T13:30:32+09:00"
   }
  ],
  "g2b": [
