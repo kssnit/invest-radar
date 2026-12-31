@@ -1343,14 +1343,16 @@
   }
   function nextChange(market) {
     var fn = market === "us" ? usPhase : market === "cn" ? function (t) { return cnPhase(t, false); } : krPhase, now = Date.now(), cur = fn(now);
-    var t = Math.ceil(now / 300000) * 300000;
-    for (var i = 0; i < 12 * 24 * 4; i++, t += 300000) { var ph = fn(t); if (ph !== cur) return { ph: ph, t: t }; }
+    // 닫혀 있으면 '내일 휴장 시작' 이 아니라 다음에 언제 열리는지, 열려 있으면 언제 바뀌는지
+    function shut(x) { return x === "closed" || x === "holiday"; }
+    var off = shut(cur), step = off ? 900000 : 300000, t = Math.ceil(now / step) * step;
+    for (var i = 0; i < 12 * 24 * 4; i++, t += step) { var ph = fn(t); if (off ? !shut(ph) : ph !== cur) return { ph: ph === "holiday" ? "closed" : ph, t: t }; }
     return null;
   }
   function dur(ms) {
     var m = Math.max(1, Math.round(ms / 60000)), h = Math.floor(m / 60), d = Math.floor(h / 24);
     if (d >= 1) return d + "일 " + (h % 24) + "시간";
-    return (h ? h + "시간 " : "") + (m % 60 ? (m % 60) + "분" : "");
+    return ((h ? h + "시간 " : "") + (m % 60 ? (m % 60) + "분" : "")).trim();
   }
   function phaseChip(ph) { var x = PH[ph] || PH.closed; return '<span class="phase ' + x[1] + '"><i></i>' + x[0] + "</span>"; }
   function nextText(market) {
