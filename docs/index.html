@@ -1742,6 +1742,7 @@
     if (ind.ma20 && p < ind.ma20 && (gain != null && gain > 0 || dd <= -tr)) add(1, "break", "20일 평균 아래: " + P(ind.ma20) + "보다 " + ((1 - p / ind.ma20) * 100).toFixed(1) + "% 낮아요. 이것만으로는 매도 근거가 안 돼요.");
     if (ol.score <= -20) add(1, "trend", "단기 전망: '" + ol.label + "'(" + ol.score + ")이에요.");
     var lg = longOf(e);
+    if (e.wx && e.wx.p < 0) add(1, "world", e.wx.t + ": " + e.wx.why);
     if (lg && lg.s != null && lg.s <= LONG_BAD) add(1, "long", longLine(lg));
     var w = S.reduce(function (a, x) { return a + x[0]; }, 0);
     if (w < 3 || !(K.profit || K.trail || K.stop || K.bad)) return null;
@@ -2470,6 +2471,7 @@
     var F = [];
     function add(pts, t, why) { pts = Math.round(pts); if (pts) F.push({ p: pts, t: t, why: why }); }
     sentFactors(c, e).forEach(function (f) { add(f.p, f.t, f.why); });
+    if (e.wx && e.wx.p) add(e.wx.p, e.wx.t, e.wx.why);
     stories = stories.map(function (s) { return evSettle(s.title, s.level, false, s.dart); }).filter(function (v) { return v[0] !== "D"; });
     var good = stories.filter(function (v) { return v[1] === "good"; }).length, bad = stories.filter(function (v) { return v[1] === "danger"; }).length;
     if (good !== bad) add(clipN((good - bad) * 6, -18, 18), "뉴스 분위기", "최근 이틀 사건 보도 " + stories.length + "건 중 호재 " + good + " · 악재 " + bad + "건이에요 (시세만 옮긴 기사는 뺐어요).");
@@ -2652,7 +2654,7 @@
     var big = (t.match(/\d{1,3}(?:\.\d+)?\s*%/g) || []).some(function (x) { return parseFloat(x) >= 5; });
     if (big && hasAny(t, ["하락", "내림", "약세", "빠져", "↓"])) return ["danger", true];
     if (big && hasAny(t, ["상승", "오름", "강세", "뛰", "↑"])) return ["good", true];
-    return hasAny(t, W_BAD) ? ["danger", false] : hasAny(t, W_GOOD) ? ["good", false] : ["info", false];
+    return RE_DELAY.test(t) || hasAny(t, W_BAD) ? ["danger", false] : hasAny(t, W_GOOD) ? ["good", false] : ["info", false];
   }
   var D_BAD = ["유상증자", "전환사채", "신주인수권부사채", "교환사채", "감자결정", "불성실공시", "관리종목", "거래정지", "상장폐지", "상장적격성", "횡령", "배임", "회생절차", "부도", "영업정지", "최대주주변경"];
   var D_BAD1 = ["입찰참가자격", "부정당", "소송등의제기"], D_GOOD1 = ["현금ㆍ현물배당", "현금배당"];
@@ -2667,7 +2669,7 @@
     return hasAny(t, D_BAD1) ? ["danger", false] : hasAny(t, D_GOOD1) ? ["good", false] : ["info", false];
   }
   var ALIAS = { "005930": ["삼전", "삼전닉스"], "000660": ["하이닉스", "SK하닉", "삼전닉스"], "005380": ["현대자동차"], "035420": ["네이버"], "015760": ["한전", "한국전력"], "207940": ["삼성바이오"], "373220": ["LG엔솔"],
-    "012450": ["한화에어로"], "079550": ["LIG넥스원", "LIG D&A"], "047810": ["KAI", "한국항공우주"], "036570": ["엔씨소프트", "엔씨"], "005490": ["포스코홀딩스", "POSCO홀딩스"], "017670": ["SKT"], "GOOGL.O": ["구글"], "GOOG.O": ["구글"], "META.O": ["페이스북"] };
+    "012450": ["한화에어로"], "079550": ["LIG넥스원", "LIG D&A"], "047810": ["KAI", "한국항공우주"], "036570": ["엔씨소프트", "엔씨"], "005490": ["포스코홀딩스", "POSCO홀딩스"], "017670": ["SKT"], "010950": ["에쓰오일", "에스오일", "S-OIL"], "096770": ["SK이노"], "091810": ["티웨이항공"], "036460": ["가스공사"], "034020": ["두산에너빌"], "GOOGL.O": ["구글"], "GOOG.O": ["구글"], "META.O": ["페이스북"] };
   function escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
   function aliasesOf(h) {
     var full = h.full || h.name, inner = (full.match(/\(([^)]+)\)/) || [])[1], base = h.name.replace(/\s*(ADR|GDR|Class [A-Z]|보통주|\(CNY\))\s*$/i, "").replace(/([가-힣A-Za-z])\d?우B?$/, "$1").trim();
@@ -2754,7 +2756,8 @@
   }
 
   // --- 근거 등급 (봇의 ev_grade 와 같은 기준): A 공시 · B 사건이 적힌 보도 · C 이유만 짧게 적힌 시세 기사 · D 시세만 옮긴 기사
-  var EV_WORDS = [[/(계약|수주|공급)[^,…]{0,12}(해지|취소|철회|무산|파기)/, "계약 해지"], [/유상증자[^,…]{0,8}(철회|취소)/, "유상증자 철회"], [/승소|무혐의|기각/, "소송 해소"],
+  var RE_DELAY = /(가동|양산|출시|착공|준공|완공|개통|납품|인도|상장|증설|임상|개발)[^,…]{0,12}(연기(?![금자처력])|지연|미뤄|미룬|늦춰)(?![가-힣\s]{0,4}(해소|없|막))/;   // 공장·신제품·상장이 미뤄진 소식
+  var EV_WORDS = [[RE_DELAY, "사업 지연"], [/(계약|수주|공급)[^,…]{0,12}(해지|취소|철회|무산|파기)/, "계약 해지"], [/유상증자[^,…]{0,8}(철회|취소)/, "유상증자 철회"], [/승소|무혐의|기각/, "소송 해소"],
     [/규제[^,…]{0,8}(완화|해제|철폐)/, "규제 완화"], [/적자[^,…]{0,8}(축소|탈출)/, "적자 축소"], [/유상증자/, "유상증자"], [/전환사채|신주인수권부사채|교환사채/, "사채 발행"], [/횡령|배임|압수수색/, "횡령·수사"],
     [/상장폐지|관리종목|거래정지|매매거래정지/, "거래정지·상폐"], [/리콜/, "리콜"], [/과징금|벌금|제재|영업정지/, "제재"], [/소송|피소/, "소송"],
     [/적자 ?전환|어닝 ?쇼크/, "실적 악화"], [/목표(주)?가[^,…·]{0,14}(하향|↓|내려|낮춰)/, "목표가 하향"], [/감원|해고/, "감원"],
@@ -2774,13 +2777,14 @@
     if (w) return w === "규제" && mv ? "C" : "B";
     return mv ? (EV_CAUSE.test(t) ? "C" : "D") : "B";
   }
-  var EV_BAD = ["계약 해지", "유상증자", "사채 발행", "횡령·수사", "거래정지·상폐", "리콜", "제재", "소송", "실적 악화", "목표가 하향", "감원", "적자"];
+  var EV_BAD = ["계약 해지", "유상증자", "사채 발행", "횡령·수사", "거래정지·상폐", "리콜", "제재", "소송", "실적 악화", "목표가 하향", "감원", "적자", "사업 지연"];
   var EV_GOOD = ["유상증자 철회", "소송 해소", "규제 완화", "적자 축소", "자사주 소각", "자사주 매입", "무상증자", "공급계약", "수주", "목표가 상향", "흑자 전환"];
   function evSettle(title, level, strong, dart) {   // → [등급, 성격, 강함, 곱할 값]. 시세만 옮긴 기사와 좋고 나쁨이 엇갈리는 제목은 0점, 기대·테마 기사는 절반
     var gr = evGrade(title, dart), w;
     if (dart || level === "info") return [gr, level, !!strong && level !== "info", 1];
     w = evWord(title);
     if (gr === "D" || (level === "good" && EV_BAD.indexOf(w) >= 0) || (level === "danger" && EV_GOOD.indexOf(w) >= 0)) return [gr, "info", false, 0];
+    if (level === "danger" && w === "사업 지연") return [gr, level, false, 0.4];   // 공장·신제품이 미뤄진 소식: 나쁜 쪽이지만 횡령·해지만큼 크게 보지는 않아요
     return gr === "C" ? [gr, level, false, 0.5] : [gr, level, !!strong, 1];
   }
   function evAmount(t) {   // 제목에 적힌 금액 (억 원)
@@ -2843,6 +2847,13 @@
 
   // --- 판정: 봇의 진입 검토·지켜보기·위험 기준 그대로. 뉴스가 뚜렷하지 않을 때만 가격 흐름으로 말해 줘요
   function cut(s, n) { s = String(s || ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
+  function worldFx(code) { var W = (nowObj() || {}).world; return W && W.fx && (!W.at || Date.now() / 1000 - W.at < 6 * 3600) ? W.fx[code] || null : null; }   // 전쟁·유가 같은 세계 이슈가 이 종목에 주는 영향
+  function worldLines(x) {   // 점수는 0이지만 알려 줄 만한 문장 (봇의 world_lines 와 같아요)
+    var out = [];
+    if (x && x.s && !x.p) out.push([x.s, x.t + ": " + x.why]);
+    if (x && x.oil) out.push([x.os, x.oil]);
+    return out;
+  }
   function verdictOf(e, stories, info) {   // 문장 순서는 늘 같아요: 결론(lead) → 확인된 점(pros) → 걸리는 점(cons) → 다시 볼 가격(chk)
     // 평범한 기사(호재도 악재도 아닌)는 아무리 많아도 1점까지만. 큰 회사는 기사가 많아서, 쌓인 것만으로 '좋은 뉴스'가 되면 안 돼요
     var plain = 0, ns = 0;
@@ -2861,6 +2872,8 @@
     var c = e._ch || e.ch || {}, hot = tooHot(e, c), kr = mktOfEntry(e) === "kr" && !isFund(e), fin = finOf(e);
     if (/^급하게/.test(hot)) cons.push(hot);
     (ol.factors || []).forEach(function (f) { if (f.t !== "뉴스 분위기" && f.t !== "호재 공시" && f.t !== "악재 공시" && f.t !== "주의 공시") (f.p > 0 ? pros : cons).push(f.t + ": " + f.why); });
+    var wx = e.wx || {}, calmOsc = osc - Math.min(0, wx.p || 0);      // 세계 이슈로 깎인 점수를 뺀 값
+    worldLines(wx).forEach(function (x) { (x[0] > 0 ? pros : cons).push(x[1]); });
     if (fin && fin.g === "좋음") pros.push(finLine(fin, "pos"));
     else if (fin && fin.g === "위험") cons.unshift(finLine(fin, "neg"));
     else if (fin && fin.g === "주의") cons.push(finLine(fin, "neg"));
@@ -2882,17 +2895,20 @@
       else if (lg && lg.s != null && lg.s <= LONG_BAD) { rsn = "장기 부정적"; lead = iga(top) + " 있지만 장기 전망이 부정적이에요(" + lg.s + ")." + (kr ? " 과거 이런 종목이 1년 뒤 시장을 이긴 경우는 33%뿐이었어요." : " 오래 들고 가기에는 걸리는 점이 더 많아요."); }
       else if (rsi == null || (kr && c.t == null)) { rsn = "기록 부족"; lead = iga(top) + " 있지만 가격 기록이 짧아, 이미 몰린 상태인지 확인하지 못했어요."; }
       else if (e.pct != null && e.pct <= -3) { rsn = "하루 급락"; lead = iga(top) + " 있는데도 하루 새 " + Math.abs(e.pct).toFixed(1) + "% 내렸어요. 내림세가 멈추는지 먼저 보세요."; }
+      else if (osc <= -8 && calmOsc > -8) { rsn = "세계 이슈"; lead = iga(top) + " 있지만 " + wx.lb + " 소식에 내리기 쉬운 쪽(" + wx.g + ")이에요. 서두를 자리가 아니에요."; }
       else if (osc <= -8) { rsn = "신호 나쁨"; lead = iga(top) + " 있지만 심리·거래량 신호가 나빠요. 서두를 자리가 아니에요."; }
       else if (!facts.length) { rsn = "근거 부족"; lead = "기대·테마 기사뿐이에요. 공시나 사건 보도로 확인된 근거가 아직 없어요."; }
       else { v = "buy"; lead = iga(top) + (facts[0].dart ? " 확인됐고, " : " 있고, ") + stateWord(e, c, calm); }
     }
-    else if (osc <= -20) { v = "risk"; lead = "나쁜 소식은 없지만 사람이 지나치게 몰려 있어요(" + (hotWord(e, c) || "전망 " + osc) + "). 과거 이런 종목은 며칠 뒤 시장보다 뒤처졌어요."; }
+    else if (calmOsc <= -20) { v = "risk"; lead = "나쁜 소식은 없지만 사람이 지나치게 몰려 있어요(" + (hotWord(e, c) || "전망 " + osc) + "). 과거 이런 종목은 며칠 뒤 시장보다 뒤처졌어요."; }
     else if (fin && fin.g === "위험") { v = "risk"; lead = "재무가 위험해요(" + fin.why[0] + "). 재무부터 확인하세요."; }
     else if (hot) { v = "watch"; rsn = "이미 몰림"; lead = "새 근거 없이 이미 사람이 몰려 있어요(" + hotWord(e, c) + "). 쉬어 가는지 먼저 보세요."; }
     else {
       v = "watch";
       if (ns < 0 && bad.length) { rsn = "주의 소식"; lead = iga(factWord(bad[0])) + " 있어요. 피할 만큼 뚜렷하진 않지만 서둘러 들어갈 때는 아니에요."; }
       else if (ns > 0 && facts.length) { rsn = "근거 약함"; lead = iga(top) + " 있지만 아직 크게 다뤄지지 않았어요. 더 지켜보세요."; }
+      else if (wx.p > 0) { rsn = "세계 이슈"; lead = wx.lb + " 소식에 오르기 쉬운 쪽(" + wx.g + ")이에요. 다만 첫 거래일 시작 값에 한꺼번에 반영되는 때가 많아서, 높게 시작하면 따라 사지 말고 식는지 보세요."; }
+      else if (wx.p < 0) { rsn = "세계 이슈"; lead = wx.lb + " 소식에 내리기 쉬운 쪽(" + wx.g + ")이에요. 서둘러 들어갈 때는 아니에요."; }
       else { rsn = "소식 없음"; lead = "최근 이틀 새로 확인된 소식이 없어요. 서둘러 들어갈 이유는 없어요."; }
     }
     return { verdict: v, score: score, lead: lead, rsn: rsn, pros: pros.slice(0, 8), cons: cons.slice(0, 8), chk: levelText(e), strong: false,
@@ -3020,6 +3036,7 @@
           var a = at[k], q = r[0][h.code], e = buildEntry(h, q, r[1][a]);
           if (!e) { FIND.cards[h.code] = { name: h.name, fail: true, at: Date.now() }; return; }
           var news = newsList(r[1][a + 1], h), sc = readNews(news, h), d = h.mkt === "kr" && h.et === "stock" ? readDart(r[1][a + 2], h) : { all: [], scored: [] }, st = d.scored.concat(sc);
+          e.wx = h.mkt === "kr" ? worldFx(h.code) : null;
           e.outlook = outlookOf(e, e._ch || {}, st);
           putSrch(e);
           FIND.cards[h.code] = makeCard(h, e, st, { halt: q && q.halt, days: (e._cl || []).length, news: news, dart: d.all,
@@ -3181,15 +3198,13 @@
     if (ph === "holiday") return { open: false, word: "휴장" };
     return { open: false, word: nx ? dayClock(nx) + " 개장" : "장 마감" };
   }
-  var DEF_HINT = ["한화시스템", "LIG", "한화에어로", "현대로템", "한국항공우주", "풍산", "한화오션"];
   function worldWhy(w, react, held, eased) {   // 봇의 world_why 와 같은 말
     var s = "“" + w.title + "” (" + w.n + "곳 보도) ", days = Math.floor((Date.now() / 1000 - w.since) / 86400);
     s += w.dir > 0 ? "긴장이 풀리면 위험을 피하던 돈이 돌아오기 쉬워요." : w.maybe ? "아직 벌어진 일이 아니라 가능성을 다룬 보도예요. 불안 심리로 이어질 수 있어요." : "이런 소식에는 주식 같은 위험 자산을 피하는 움직임이 나오기 쉬워요.";
     if (days >= 1) s += " " + (days + 1) + "일째 이어지는 일이라 가볍게 봤어요.";
     if (react) s += " 지금 시장: " + react + ".";
     if (eased) s += " VIX에도 이미 나타나 있어 점수는 낮춰 셌어요.";
-    var df = w.dir < 0 && !w.maybe ? held.filter(function (n) { return DEF_HINT.some(function (h) { return n.indexOf(h) >= 0; }); }).sort().slice(0, 3) : [];
-    return s + (df.length ? " 방산주(" + df.join(", ") + ")는 이런 소식에 오르기도 해요." : "");
+    return s + (w.sens ? " " + w.sens : "");
   }
   function bat(w, yes, no) {   // 받침이 있으면 yes ('공습이'), 없으면 no ('증시가'). 괄호는 빼고 봐요
     var c = String(w).replace(/\([^)]*\)/g, "").trim().slice(-1).charCodeAt(0);
@@ -3316,7 +3331,10 @@
     var more = [good, bad].reduce(function (a, l) { return a + l.slice(MAX).filter(function (f) { return !f.world; }).length; }, 0);
     var info = b.world.map(function (w) {
       var link = safeUrl(w.url);
-      return ["세계 이슈", "<b>" + esc(w.label) + "</b> · " + (w.dir > 0 ? "긴장 완화" : "시장에 부담") + ' · <span class="num">' + w.n + "곳 보도 · " + esc(ago(w.since * 1000)) + "부터</span>" + (link ? ' <a href="' + esc(link) + '" target="_blank" rel="noopener">대표 기사 ↗</a>' : "")];
+      var sd = [["▲", "up", w.up, w.mup], ["▼", "down", w.down, w.mdn]].filter(function (x) { return (x[2] || []).length; }).map(function (x) {
+        return '<span class="' + x[1] + '">' + x[0] + "</span> " + esc(x[2].join("·")) + ((x[3] || []).length ? " <b>(내 종목 " + esc(x[3].join("·")) + ")</b>" : ""); });
+      var nt = sd.length ? '<br><span class="w-side">' + (w.k ? "첫 거래일 뒤 닷새 " : "국내 첫 거래일 ") + sd.join(" · ") + "</span>" : "";
+      return ["세계 이슈", "<b>" + esc(w.label) + "</b> · " + (w.dir > 0 ? "긴장 완화" : "시장에 부담") + ' · <span class="num">' + w.n + "곳 보도 · " + esc(ago(w.since * 1000)) + "부터</span>" + (link ? ' <a href="' + esc(link) + '" target="_blank" rel="noopener">대표 기사 ↗</a>' : "") + nt];
     });
     if (b.fut) info.push(["미국 선물", "나스닥100 " + pctHTML({ pct: b.fut.nq }) + " · S&P500 " + pctHTML({ pct: b.fut.es }) + (nextOpen("us") ? ' · <span class="num">' + esc(dayClock(nextOpen("us"))) + "</span> 개장" : "")]);
     pullFlow(); var fi = flowInfo(); if (fi) info.push(fi);

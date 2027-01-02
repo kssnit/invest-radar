@@ -43,7 +43,7 @@ try:
 except ImportError:  # 윈도우
     fcntl = None
 
-VERSION = "2.22.3-phone"
+VERSION = "2.23.0-phone"
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -1655,8 +1655,14 @@ def gnews_note(cache, ts, err):
     return False
 
 
+# 공장·신제품·상장이 미뤄진 소식 ('샤힌 상업 가동 9월로 연기'). '지연 해소'는 빼요
+_DELAY = re.compile(r"(가동|양산|출시|착공|준공|완공|개통|납품|인도|상장|증설|임상|개발)[^,…]{0,12}(연기(?![금자처력])|지연|미뤄|미룬|늦춰)(?![가-힣\s]{0,4}(해소|없|막))")
+
+
 def news_level(title, mk):
     title = _unbad(title)
+    if _DELAY.search(title):
+        return "danger"
     if any(k in title for k in mk.get("news_bad") or DEFAULT_NEWS_BAD):
         return "danger"
     if any(k in title for k in mk.get("news_good") or DEFAULT_NEWS_GOOD):
@@ -1942,6 +1948,10 @@ def outlook(e, closes, kind, ctx):
     for k, pts, t, why in sent_factors(c, kind, code, e.get("type") == "etf", e.get("pct")):
         add(pts, t, why)
         ids.append(k)
+    wx = e.get("wx") or {}
+    if wx.get("p"):
+        add(wx["p"], wx["t"], wx["why"])
+        ids.append("war+" if wx["p"] > 0 else "war-")
     since = time.time() - 48 * 3600
     nws = [ev_settle(x.get("title"), x.get("level"), False) for x in ctx.get("news", {}).get(code, []) if (x.get("time") or 0) >= since]
     nws = [x for x in nws if x[0] != "D"]
@@ -2318,6 +2328,8 @@ def market_entry(tgt, cache, ts, ctx=None):
             e["ch"] = chart_read(h, q, tgt["kind"], tgt["code"])
             if tgt["kind"] == "kr_stock":
                 e["ch"]["ff5"] = flow_f5((ctx.get("flow") or {}).get(tgt["code"]), q)
+            if tgt["kind"] == "kr_stock" and (ctx.get("wfx") or {}).get(tgt["code"]):
+                e["wx"] = ctx["wfx"][tgt["code"]]        # 전쟁·유가처럼 세계 이슈가 이 종목에 미치는 영향
             e["outlook"] = outlook(e, closes, tgt["kind"], ctx)
             e["ch"] = {k: (v if isinstance(v, (bool, int)) else round(v, 4)) for k, v in e["ch"].items() if v is not None}
             e["lv"] = price_levels(h, closes)
@@ -2575,7 +2587,8 @@ KR_ALIASES = {
     "삼성바이오로직스": "207940", "삼성바이오": "207940", "LG엔솔": "373220", "LG에너지솔루션": "373220",
     "하이닉스": "000660", "SK하이닉스": "000660", "현대차": "005380", "현대자동차": "005380",
     "한화에어로": "012450", "LIG넥스원": "079550", "KAI": "047810", "한국항공우주": "047810",
-    "엔씨소프트": "036570", "엔씨": "036570",
+    "엔씨소프트": "036570", "엔씨": "036570", "에쓰오일": "010950", "에스오일": "010950", "S-OIL": "010950", "SK이노": "096770",
+    "티웨이항공": "091810", "LIG D&A": "079550", "가스공사": "036460", "두산에너빌": "034020",
 }
 # 상장사 이름이지만 기사에서 보통 말(대상·동서·전방…)로 쓰이거나 증권사 이름(분석 출처)이라 발굴에서 빼요
 KR_STOP = set("""대상 동서 전방 한국 서울 국보 대원 진도 선진 미래 우리 신한 동방 세방 고려 삼화 경방 대성 태양 일신 한일
@@ -3118,14 +3131,12 @@ WORLD_ACTS = [(nm, re.compile(rx, re.I)) for nm, rx in (      # 앞에 있을수
 _W_CALM = re.compile(r"휴전|종전\s?(?:협상|합의|선언|논의|기대|협정|안\b|임박|회담|협의)|정전\s?(?:협정|합의|협상)|평화\s?(?:협정|협상|합의|회담)|철군|긴장\s?완화")
 _W_CALMOFF = re.compile(r"(?:휴전|종전|정전|평화)[가-힣\s]{0,8}?(?:깨|파기|위반|거부|무산|결렬|불발|난항|좌초|일축|불투명)|협상[가-힣\s]{0,4}?(?:결렬|무산|중단)")
 # 아직 벌어지지 않은 일: '공습 경고', '공격 가능성', '전쟁 우려'처럼 사건 말 바로 뒤에 올 때만
-_W_MAYBE = re.compile(r"^[\s'\"”’)]{0,2}(?:을|를|의|이|가|도|할|하면|당하면)?\s?(?:가능|경고|위협|임박|검토|준비|우려|계획|대비|시사|시나리오|예고|땐|시\s|불사|엄포|채비|훈련|공포|긴장|리스크|위기)")
+_W_MAYBE = re.compile(r"^[\s'\"”’)]{0,2}(?:을|를|의|이|가|도|할|하면|당하면)?\s?(?:(?:재개|확대|개시|감행)[을를도]?\s?)?(?:심각하게\s?)?(?:가능|경고|위협|임박|검토|고려|고심|저울질|만지작|초읽기|준비|우려|계획|대비|시사|시나리오|예고|땐|시\s|불사|엄포|채비|훈련|공포|긴장|리스크|위기)")
 # 진짜 전쟁이 아닌 말은 지우고 읽어요
 _W_META = re.compile(r"(?:무역|관세|통상|가격|반도체|칩|기술|특허|환율|화폐|통화|인재|AI|에이아이|자원|희토류|쩐의|보조금|요금|배달|점유율|플랫폼|상속|경영권|여론|정보|문화|역사|입법|법정|입시|금리|패권|광고|유통|할인|배터리|총성\s?없는)\s?전쟁|"
                      r"전쟁\s?(?:기념|고아|영웅|유공|추모)|한국전쟁|6[·.]25|베트남\s?전쟁|걸프\s?전쟁|미사일\s?위기")
 _W_NOISE = re.compile(r"해킹|해커|사이버|게임|영화|드라마|다큐|예능|월드컵|축구|야구|배구|올림픽|주년|참전\s?용사|유해\s?발굴|\d\s?대\s?\d|K-?방산\s?전시|공매도|행동주의")
 WORLD_NAME = {"러우": "러시아·우크라이나"}
-DEFENSE_HINT = ("한화시스템", "LIG", "한화에어로", "현대로템", "한국항공우주", "풍산", "한화오션")
-AIR_HINT = ("대한항공", "아시아나", "제주항공", "진에어", "티웨이")
 
 
 def world_read(title):
@@ -3176,16 +3187,19 @@ def world_rank(arts, ts, mem, show=3):
         n = len({x[1] for x in day})
         if n < 3:
             continue
-        # 언제 시작됐나: 처음 잡힌 때부터 세되, 잠잠하던 일이 갑자기 커지면(최근 12시간 매체 수가 그 전의 2.5배) 새 일로 봐요
-        near = {x[1] for x in rs if ts - x[0] <= 12 * 3600}
-        old = {x[1] for x in rs if ts - x[0] > 12 * 3600}
-        st = mem.setdefault(key, {"since": min(x[0] for x in rs)})
-        if len(near) >= 8 and len(near) >= 2.5 * max(1, len(old)) and ts - st["since"] > 24 * 3600:
-            st["since"] = min(x[0] for x in rs if ts - x[0] <= 12 * 3600)
-        st["last"] = int(ts)
         good = {x[1] for x in day if x[3]["dir"] > 0}
         bad = {x[1] for x in day if x[3]["dir"] < 0}
         d = 1 if len(good) > len(bad) else -1
+        # 언제 시작됐나: 처음 잡힌 때부터 세되, 잠잠하던 일이 갑자기 커지면(최근 12시간 매체 수가 그 전의 2.5배) 새 일로 봐요.
+        # '공습 검토' 같은 가능성 기사는 빼고 실제로 벌어진 보도만 견줘서, 말로만 있던 일이 실제 공격이 되면 그때부터 다시 세요
+        hit = [x for x in rs if x[3]["dir"] == d and not x[3]["maybe"]]
+        near = {x[1] for x in hit if ts - x[0] <= 12 * 3600}
+        old = {x[1] for x in hit if ts - x[0] > 12 * 3600}
+        st = mem.setdefault(key, {"since": min(x[0] for x in rs)})
+        turned = st.get("d") not in (None, d) and len(near) >= 3        # 공격 ↔ 휴전으로 방향이 바뀜
+        if turned or (len(near) >= 6 and len(near) >= 2.5 * max(1, len(old)) and ts - st["since"] > 12 * 3600):
+            st["since"] = min(x[0] for x in hit if ts - x[0] <= 12 * 3600)
+        st["last"], st["d"] = int(ts), d
         side = [x for x in day if x[3]["dir"] == d]
         real = [x for x in side if not x[3]["maybe"]]
         maybe = d < 0 and len(real) < 0.4 * len(side)
@@ -3212,12 +3226,161 @@ def world_rank(arts, ts, mem, show=3):
         if min(len(good), len(bad)) > 0.6 * max(len(good), len(bad)):
             p *= 0.6         # 공격과 휴전 소식이 섞여 있어요
         out.append({"key": key, "label": f"{name} {'미사일 발사' if mild else kind}" + (" 우려" if maybe else ""), "dir": d, "p": round(d * p, 2), "n": n,
-                    "maybe": maybe, "since": int(st["since"]), "title": h["title"], "url": h.get("url", ""),
+                    "kind": kind, "mild": mild, "maybe": maybe, "since": int(st["since"]), "title": h["title"], "url": h.get("url", ""),
                     "source": h.get("source") or h.get("office") or "", "time": int(pool[best][0])})
     for k in [k for k, v in mem.items() if ts - v.get("last", ts) > 72 * 3600]:
         del mem[k]
     out.sort(key=lambda x: (-abs(x["p"]), -x["n"]))
     return out[:show]
+
+
+# ---- 세계 이슈 → 종목 점수. 과거 공습·침공이 시작된 14번과 휴전·종전 합의 5번에, 그 종목이 시장(시가총액 가중)보다 나았는지 봤어요.
+# 공격: 2017-04 시리아 · 2018-04 시리아 · 2019-09 사우디 정유시설 · 2020-01 솔레이마니 · 2022-02 우크라이나 · 2023-10 하마스 · 2024-04 이란/이스라엘(2번)
+#       · 2024-10 이란 · 2025-06 이란(2번) · 2026-01 베네수엘라 · 2026-03 이란 전쟁 · 2026-07 공습 재개
+# 완화: 2020-01 · 2025-06 · 2025-10 · 2026-04 · 2026-06
+# 오르는 쪽은 첫 거래일 시작 값에 거의 다 반영되고 그 뒤로는 이득이 없었어요. 그래서 국내 장이 열리기 전에만 점수를 주고, 첫 거래일부터는 0점이에요.
+# 석유화학·항공·해운은 첫 거래일 뒤 닷새에도 뒤처져서 조금 빼요. 완화는 사례가 5번뿐이라 점수를 작게 잡았어요.
+WAR_GROUPS = {   # 묶음: (공격 · 첫 거래일 전 점수, 공격 · 첫 거래일부터, 완화 · 전, 완화 · 부터, 공격 14번 중 첫 거래일에 시장보다 오른 횟수)
+    "정유": (8, 0, -3, 0, 14), "석유 유통": (12, 0, -6, -3, 12), "가스": (4, 0, -3, 0, 10), "방산": (10, 0, -6, -4, 11),
+    "방산 소형주": (8, 0, -4, 0, 10), "석유화학": (-12, -10, 0, 0, 4), "항공": (-8, -4, 0, 0, 4), "해운": (0, -5, -4, 0, 7)}
+WAR_OIL = ("중동", "러우", "베네수엘라")          # 기름값까지 움직이는 지역. 나머지 지역은 방산만, 점수는 절반만 봐요
+WAR_DAYS = 5
+# 작은 회사들은 한 달 안에 대부분 되돌렸어요: 첫 거래일 종가 → 20거래일 뒤 (시장 대비 평균 %, 14번 중 나은 횟수)
+WAR_FADE = {"석유 유통": (-10.1, 3), "방산 소형주": (-3.2, 3)}
+# 코드: (묶음, [공격: 횟수, 첫날 평균 %, 이긴 횟수, 전날→닷새 %, 횟수, 첫날 시작 값→닷새 %, 횟수, 첫날 종가→닷새 %, 횟수], [완화: 같은 칸])
+WAR_STOCKS = {
+    "010950": ("정유", [14, 5.5, 12, 1.9, 7, -1.5, 4, -3.2, 3], [5, -4.3, 1, -6.4, 0, -3.9, 1, -2.0, 2]),               # S-Oil
+    "096770": ("정유", [14, 0.8, 8, 3.3, 8, 1.4, 7, 2.7, 8], [5, -4.7, 0, -0.9, 2, 1.2, 2, 3.8, 2]),                    # SK이노베이션
+    "078930": ("정유", [14, 2.6, 12, 1.1, 9, -0.4, 7, -1.5, 5], [5, -2.0, 0, -3.4, 2, -1.6, 2, -1.5, 2]),               # GS
+    "024060": ("석유 유통", [14, 19.1, 13, 25.2, 12, 11.9, 12, 4.4, 7], [5, -19.7, 0, -24.6, 0, -7.4, 0, -5.7, 0]),       # 흥구석유
+    "000440": ("석유 유통", [14, 16.3, 12, 11.9, 11, 3.0, 8, -3.6, 5], [5, -15.8, 0, -17.3, 0, -2.3, 2, -1.7, 2]),        # 중앙에너비스
+    "004090": ("석유 유통", [14, 16.9, 11, 13.2, 11, 4.9, 8, -2.8, 5], [5, -15.4, 0, -19.6, 0, -6.1, 1, -4.7, 1]),        # 한국석유
+    "014530": ("석유 유통", [14, 9.4, 11, 6.2, 7, 1.2, 7, -2.9, 6], [5, -11.7, 0, -14.8, 0, -5.4, 2, -3.7, 2]),           # 극동유화
+    "036460": ("가스", [14, 1.5, 8, 1.6, 7, 0.3, 6, 0.1, 6], [5, -1.9, 1, -3.1, 1, -1.2, 2, -1.2, 2]),                  # 한국가스공사
+    "018670": ("가스", [14, 3.7, 10, 1.5, 7, -0.5, 5, -1.8, 5], [5, -5.0, 0, -7.3, 1, -2.7, 1, -2.3, 1]),               # SK가스
+    "017940": ("가스", [14, 1.8, 10, 0.6, 9, -0.4, 6, -1.2, 5], [5, -3.5, 0, -6.0, 1, -4.0, 1, -2.4, 1]),               # E1
+    "012450": ("방산", [14, 2.5, 9, 4.5, 7, 2.1, 7, 1.8, 7], [5, -5.6, 0, -11.9, 0, -8.3, 1, -6.4, 0]),                 # 한화에어로스페이스
+    "272210": ("방산", [11, 4.3, 8, 10.7, 8, 7.6, 6, 6.1, 7], [5, -7.8, 0, -16.6, 0, -11.8, 0, -9.2, 0]),               # 한화시스템
+    "079550": ("방산", [14, 5.5, 12, 8.9, 7, 4.8, 7, 3.0, 8], [5, -8.0, 0, -13.9, 0, -8.2, 1, -6.2, 1]),                # LIG디펜스앤에어로스페이스
+    "064350": ("방산", [14, 2.4, 11, 2.8, 7, 0.6, 7, 0.5, 7], [5, -4.4, 1, -8.0, 1, -4.7, 1, -3.8, 2]),                 # 현대로템
+    "047810": ("방산", [14, 1.9, 11, 2.6, 9, 1.6, 7, 0.7, 7], [5, -3.2, 1, -8.5, 0, -6.4, 0, -5.3, 0]),                 # 한국항공우주
+    "103140": ("방산", [14, 4.6, 10, 4.9, 9, 1.3, 6, 0.2, 6], [5, -5.6, 0, -9.9, 1, -5.3, 1, -4.4, 1]),                 # 풍산
+    "065450": ("방산 소형주", [14, 9.4, 10, 6.2, 8, 1.9, 7, -2.6, 7], [5, -11.4, 0, -15.0, 0, -4.9, 1, -3.8, 1]),          # 빅텍
+    "013810": ("방산 소형주", [14, 7.2, 10, 2.5, 6, -0.8, 5, -4.1, 3], [5, -8.9, 0, -14.2, 0, -6.8, 2, -5.8, 0]),          # 스페코
+    "010820": ("방산 소형주", [14, 5.0, 9, 4.6, 8, 0.5, 5, -0.3, 7], [5, -8.0, 1, -5.2, 1, 2.3, 1, 2.6, 1]),               # 퍼스텍
+    "005870": ("방산 소형주", [14, 5.1, 8, 3.1, 5, 0.3, 4, -2.3, 4], [5, -8.7, 0, -13.3, 0, -6.8, 2, -4.9, 2]),            # 휴니드
+    "024740": ("방산 소형주", [14, 7.4, 11, 7.2, 9, 3.6, 8, -0.2, 6], [5, -10.7, 0, -11.9, 1, -2.7, 1, -1.2, 2]),          # 한일단조
+    "011170": ("석유화학", [14, -0.9, 5, -5.3, 2, -5.5, 1, -4.6, 2], [5, -1.6, 1, -4.2, 2, -3.5, 2, -2.5, 2]),            # 롯데케미칼
+    "051910": ("석유화학", [14, -1.2, 6, -2.6, 3, -2.4, 3, -1.5, 5], [5, -1.5, 1, 2.1, 3, 2.2, 3, 3.3, 3]),               # LG화학
+    "011780": ("석유화학", [14, -0.4, 8, -1.2, 6, -2.4, 5, -0.9, 6], [5, -2.1, 0, -3.1, 2, -1.9, 2, -1.1, 3]),            # 금호석유화학
+    "006650": ("석유화학", [14, -1.9, 3, -5.7, 2, -6.1, 0, -4.0, 2], [5, -0.4, 3, -1.0, 3, -1.5, 3, -0.6, 2]),            # 대한유화
+    "003490": ("항공", [14, -0.8, 5, -2.4, 4, -1.6, 4, -1.6, 5], [5, 1.0, 3, -1.3, 2, -1.0, 2, -2.2, 1]),               # 대한항공
+    "020560": ("항공", [14, -0.3, 6, -2.6, 4, -2.1, 4, -2.3, 2], [5, -2.2, 2, -3.9, 0, -2.9, 1, -1.5, 1]),              # 아시아나항공
+    "089590": ("항공", [14, -1.1, 4, -3.3, 1, -2.3, 3, -2.2, 3], [5, -1.3, 2, -5.0, 1, -4.5, 1, -3.6, 0]),              # 제주항공
+    "272450": ("항공", [13, -1.3, 4, -2.2, 3, -1.3, 4, -0.8, 5], [5, -0.9, 2, -2.9, 2, -2.8, 1, -2.0, 1]),              # 진에어
+    "091810": ("항공", [12, -1.5, 3, -2.8, 3, -1.8, 4, -1.2, 5], [5, -1.0, 3, -3.1, 1, -3.5, 1, -2.1, 1]),              # 트리니티항공
+    "011200": ("해운", [14, 2.8, 10, 1.5, 8, -0.5, 7, -1.1, 4], [5, -4.7, 1, -6.5, 0, -4.2, 1, -1.9, 2]),               # HMM
+    "028670": ("해운", [14, 2.9, 10, 0.2, 7, -1.3, 6, -2.5, 6], [5, -4.7, 0, -6.9, 0, -4.8, 0, -2.2, 1]),               # 팬오션
+    "005880": ("해운", [14, 3.8, 7, -1.0, 4, -3.9, 3, -4.3, 2], [5, -3.9, 0, -3.7, 1, -0.4, 2, 0.1, 2]),                # 대한해운
+    "003280": ("해운", [14, 7.2, 7, 2.8, 6, -2.3, 7, -3.7, 6], [5, -11.4, 1, -11.9, 1, -1.3, 4, -0.1, 2]),              # 흥아해운
+}
+# 유가가 하루에 크게 움직인 다음 거래일 (2014~2026년): 묶음: {기준 %: (며칠, 시장보다 높게 시작 %, 시작한 값보다 내려 끝남 %, 첫날 시장 대비 %)}
+OIL_GROUPS = {"정유": {5: (92, 89, 60, 0.9), 3: (267, 79, 54, 0.7), -3: (311, 19, 55, -0.6), -5: (109, 20, 50, -0.8)},
+              "석유 유통": {5: (92, 78, 71, 1.4), 3: (267, 72, 60, 1.3), -3: (311, 33, 52, -0.8), -5: (109, 31, 43, -1.2)},
+              "항공": {5: (92, 33, 50, -0.3), 3: (267, 35, 51, -0.2), -3: (311, 64, 48, 0.8), -5: (109, 67, 44, 1.0)}}
+
+
+def world_k(since, kdays):
+    """그 일이 터진 뒤 국내 장이 며칠 열렸나 (0 = 아직 안 열림). kdays: 코스피가 거래된 날짜(YYYYMMDD) 목록"""
+    n = 0
+    for d in kdays[-30:]:
+        end = datetime.strptime(str(d), "%Y%m%d").replace(hour=15, minute=30, tzinfo=KST).timestamp()
+        n += end > since
+    return n
+
+
+def world_fx(items, kdays, oil=None):
+    """세계 이슈 → 종목별 영향 {코드: {"p" 점수, "t" 제목, "why" 근거, "s" 방향, "g" 묶음, "k" 국내 장이 열린 날 수, "lb" 이슈, "oil" 유가 설명}}"""
+    out = {}
+    for w in items or []:
+        w["k"] = k = world_k(w["since"], kdays)
+        w["on"] = k == 1 and world_k(now().timestamp(), kdays[-1:]) > 0      # 그 첫 거래일이 아직 안 끝났나
+        if w.get("maybe") or w.get("mild") or w.get("kind") == "휴전 난항" or k > WAR_DAYS:
+            continue
+        att, reg = w["dir"] < 0, w["key"] in WAR_OIL
+        scale = (1 if w["n"] >= 10 else 0.7 if w["n"] >= 5 else 0.4) * (1 if reg else 0.5)
+        for code, (g, a, c) in WAR_STOCKS.items():
+            if not reg and not g.startswith("방산"):
+                continue
+            G, (n, d1, w1, p5, wp, o5, wo, c5, wc) = WAR_GROUPS[g], a if att else c
+            base = G[(0 if att else 2) + (1 if k else 0)]
+            p, what = int(round(base * scale)), "공습·침공" if att else "휴전·종전 합의"
+            kind = f"{g}예요." if g.endswith("주") else f"{g} 종목이에요."
+            num = lambda x, avg: ("한 번도 없었어요" if not x else f"{x}번이었어요") + f"(평균 {avg:+.1f}%)."      # noqa: E731
+            if not k:
+                if not base:
+                    continue
+                why = f"{kind} 과거 {what} {n}번 가운데 첫 거래일에 시장보다 오른 것은 " + num(w1, d1) + (
+                    f" {'다만 ' if wo * 2 <= n else ''}첫 거래일 시작 값에 산 경우, 닷새 뒤 시장보다 나은 것은 " + num(wo, o5) if base > 0 else
+                    " 닷새 뒤까지 시장보다 나은 것은 " + num(wp, p5))
+                side = 1 if base > 0 else -1
+            else:
+                side = 1 if base > 0 else -1 if base < 0 or wc * 2 < n else 0
+                if not side:
+                    continue
+                why = (f"{kind} {'첫 거래일이라 가격에 반영되는 중이에요' if w['on'] else '첫 반응은 이미 나온 뒤예요'}. "
+                       f"과거 {what} {n}번 가운데 첫 거래일이 끝난 뒤 닷새 동안 시장보다 나은 것은 ") + num(wc, c5)
+            if att and g in WAR_FADE:
+                why += f" 첫 거래일 종가에서 한 달(20거래일) 뒤까지 시장보다 나은 것은 14번 가운데 {WAR_FADE[g][1]}번뿐이었어요(평균 {WAR_FADE[g][0]:+.1f}%)."
+            if p and not reg:
+                why += " 이 지역만 따로 시험하지는 못해서 점수는 절반만 넣었어요."
+            elif p and not att:
+                why += " 사례가 적어서 점수는 작게 넣었어요."
+            old = out.get(code)
+            if not old or (abs(p), not k) > (abs(old["p"]), not old["k"]):
+                out[code] = {"p": p, "t": f"세계 이슈({w['label']})", "why": why, "s": side, "g": g, "k": k, "lb": w["label"]}
+    v = (oil or {}).get("pct")
+    if v is not None and abs(v) >= 3 and not world_k(oil.get("t", 0), kdays):       # 국내 장이 아직 겪지 않은 유가 움직임
+        key = (5 if abs(v) >= 5 else 3) * (1 if v > 0 else -1)
+        for code, (g, _, _) in WAR_STOCKS.items():
+            if g not in OIL_GROUPS:
+                continue
+            n, hi, dn, d1 = OIL_GROUPS[g][key]
+            first = f"{hi}%가 시장보다 높게" if hi >= 50 else f"{100 - hi}%가 시장보다 낮게"
+            txt = f"유가 {v:+.1f}%: 과거 {abs(key)}% 넘게 {'오른' if v > 0 else '내린'} 다음 거래일 {n}번을 보면 {g}주는 {first} 시작했어요." + (
+                f" 그런데 {dn}%는 시작한 값보다 내려서 끝났어요." if hi >= 50 and dn >= 54 else "")
+            out.setdefault(code, {"p": 0, "s": 0, "g": g}).update(oil=txt, os=-1 if (hi < 50 or dn >= 54) else 1)
+    return out
+
+
+def _names(xs, n=4):
+    return "·".join(xs[:n]) + (f" 외 {len(xs) - n}개" if len(xs) > n else "")
+
+
+def world_sens(items, fx, held=()):
+    """이슈마다 '어느 쪽이 오르기·내리기 쉬운가'와 내 종목을 붙여요 (시장 점검과 디스코드에 같이 써요). held: [(코드, 이름)]"""
+    for w in items or []:
+        mine = [(nm, fx[c]["p"]) for c, nm in held if c in fx and fx[c].get("lb") == w["label"]]
+        w["mup"], w["mdn"] = [n for n, p in mine if p > 0], [n for n, p in mine if p < 0]
+        w["up"], w["down"], w["sens"] = [], [], ""
+        k = w.get("k", 99)
+        if w.get("maybe") or w.get("mild") or w.get("kind") == "휴전 난항" or k > WAR_DAYS:
+            continue
+        att, reg = w["dir"] < 0, w["key"] in WAR_OIL
+        i = (0 if att else 2) + (1 if k else 0)
+        gs = [(g, v) for g, v in WAR_GROUPS.items() if (reg or g == "방산") and g != "방산 소형주"]
+        w["up"] = [g for g, v in gs if v[i] > 0]
+        w["down"] = [g for g, v in gs if v[i] < 0]
+        if k:
+            s = ("국내 장의 첫 거래일이라 가격에 반영되는 중이에요." if w.get("on") else "국내 장에는 첫 반응이 이미 나온 뒤예요.") + (f" 과거 공습·침공 14번을 보면 그 뒤 닷새는 {_names(w['down'])}이 시장보다 뒤처진 때가 많았어요." if att and reg else "")
+        elif att:
+            cnt = lambda l: "·".join(f"{g} {WAR_GROUPS[g][4]}번" for g in sorted(l, key=lambda g: -WAR_GROUPS[g][4]))      # noqa: E731
+            s = f"과거 공습·침공 14번 가운데 첫 거래일에 시장보다 오른 횟수는 {cnt(w['up'])}" + (f"으로 많았고, {cnt(w['down'])}으로 적었어요." if w["down"] else "이에요.")
+        else:
+            s = f"과거 휴전·종전 합의 5번은 첫 거래일에 {_names(w['down'])}이 시장보다 내린 때가 많았어요."
+        m_ = [f"{_names(w['mup'])} 오르기 쉬운 쪽" if w["mup"] else "", f"{_names(w['mdn'])} 내리기 쉬운 쪽" if w["mdn"] else ""]
+        w["sens"] = s + (" 내 종목: " + ", ".join(x for x in m_ if x) + "." if any(m_) else "")
+    return items
 
 
 def world_why(w, ts, react="", held_names=(), eased=False):
@@ -3236,10 +3399,8 @@ def world_why(w, ts, react="", held_names=(), eased=False):
         s += f" 지금 시장: {react}."
     if eased:
         s += " VIX에도 이미 나타나 있어 점수는 낮춰 셌어요."
-    if w["dir"] < 0 and not w["maybe"]:
-        df = [n for n in held_names if any(h in n for h in DEFENSE_HINT)]
-        if df:
-            s += f" 방산주({', '.join(sorted(df)[:3])})는 이런 소식에 오르기도 해요."
+    if w.get("sens"):
+        s += " " + w["sens"]
     return s
 
 
@@ -3267,6 +3428,17 @@ def fetch_us_fut(ts):
             if k in ("nq", "es"):
                 out["t"] = max(out.get("t", 0), int(_n(d.get("f124")) or 0))
     return out if "nq" in out and "es" in out else None
+
+
+def fetch_oil():
+    """WTI 선물 하루 등락 → {"pct", "price", "t"} 또는 None. 장이 쉬는 날에는 마지막 거래일 값 그대로예요"""
+    url = EM_URL + "?" + urllib.parse.urlencode({"fltt": 2, "invt": 2, "secids": "102.CL00Y", "fields": "f2,f3,f12,f13,f124"})
+    diff = ((json.loads(naver_get(url, referer="https://quote.eastmoney.com/")) or {}).get("data") or {}).get("diff") or []
+    for d in (diff.values() if isinstance(diff, dict) else diff):
+        v, p, t = _n(d.get("f3")), _n(d.get("f2")), _n(d.get("f124"))
+        if v is not None and p and t:
+            return {"pct": v, "price": p, "t": int(t)}
+    return None
 
 
 # ---------------------------------------------------------------- 재무제표 (국내 DART · 미국 SEC)
@@ -3537,6 +3709,7 @@ def sec_rows(tick, got, year, qy, qn, inst):
 # A 공시로 확인 · B 사건이 적힌 보도(계약·실적·소송…) · C 이유만 짧게 적힌 시세 기사("기대에 급등") · D 시세만("7% 상승 마감")
 # D 는 가격을 다시 말한 것뿐이라 근거로 치지 않고, C 는 절반만 쳐요. 대시보드(evGrade)도 같은 기준이에요.
 EV_WORDS = [
+    (r"(가동|양산|출시|착공|준공|완공|개통|납품|인도|상장|증설|임상|개발)[^,…]{0,12}(연기(?![금자처력])|지연|미뤄|미룬|늦춰)(?![가-힣\s]{0,4}(해소|없|막))", "사업 지연"),
     (r"(계약|수주|공급)[^,…]{0,12}(해지|취소|철회|무산|파기)", "계약 해지"), (r"유상증자[^,…]{0,8}(철회|취소)", "유상증자 철회"), (r"승소|무혐의|기각", "소송 해소"),
     (r"규제[^,…]{0,8}(완화|해제|철폐)", "규제 완화"), (r"적자[^,…]{0,8}(축소|탈출)", "적자 축소"),
     (r"유상증자", "유상증자"), (r"전환사채|신주인수권부사채|교환사채", "사채 발행"), (r"횡령|배임|압수수색", "횡령·수사"),
@@ -3573,7 +3746,7 @@ def ev_grade(title, dart=False):
     return "B"
 
 
-_EV_BAD = {"계약 해지", "유상증자", "사채 발행", "횡령·수사", "거래정지·상폐", "리콜", "제재", "소송", "실적 악화", "목표가 하향", "감원", "적자"}
+_EV_BAD = {"계약 해지", "유상증자", "사채 발행", "횡령·수사", "거래정지·상폐", "리콜", "제재", "소송", "실적 악화", "목표가 하향", "감원", "적자", "사업 지연"}
 _EV_GOOD = {"유상증자 철회", "소송 해소", "규제 완화", "적자 축소", "자사주 소각", "자사주 매입", "무상증자", "공급계약", "수주", "목표가 상향", "흑자 전환"}
 
 
@@ -3586,6 +3759,8 @@ def ev_settle(title, level, strong, dart=False):
     w = ev_word(title)
     if gr == "D" or (level == "good" and w in _EV_BAD) or (level == "danger" and w in _EV_GOOD):
         return gr, "info", False, 0.0
+    if level == "danger" and w == "사업 지연":      # 공장·신제품이 미뤄진 소식: 나쁜 쪽이지만 횡령·해지만큼 크게 보지는 않아요
+        return gr, level, False, 0.4
     return (gr, level, False, 0.5) if gr == "C" else (gr, level, strong, 1.0)
 
 
@@ -3714,6 +3889,16 @@ def level_text(e):
     return out
 
 
+def world_lines(wx):
+    """점수는 0이지만 알려 줄 만한 세계 이슈·유가 문장 [(방향, 문장)]"""
+    out = []
+    if wx.get("s") and not wx.get("p"):
+        out.append((wx["s"], f"{wx['t']}: {wx['why']}"))
+    if wx.get("oil"):
+        out.append((wx["os"], wx["oil"]))
+    return out
+
+
 def classify_pick(e, news, sc):
     """발굴 종목 하나 → 진입 검토(buy) / 지켜보기(watch) / 위험(risk).
     문장은 늘 같은 순서로: 결론(lead) → 확인된 점(pros) → 걸리는 점(cons) → 다시 볼 가격(chk)"""
@@ -3744,6 +3929,9 @@ def classify_pick(e, news, sc):
         if f["t"] in ("뉴스 분위기", "호재 공시", "악재 공시"):
             continue
         (pros if f["p"] > 0 else cons).append(f"{f['t']}: {f['why']}")
+    wx = e.get("wx") or {}
+    for side, text in world_lines(wx):
+        (pros if side > 0 else cons).append(text)
     fin = fin_of(e)
     if fin and fin["g"] == "좋음":
         pros.append(fin_line(fin, "pos"))
@@ -3786,6 +3974,9 @@ def classify_pick(e, news, sc):
         elif pct is not None and pct <= -3:
             rsn = "하루 급락"
             lead = f"{_iga(top)} 있는데도 하루 새 {abs(pct):.1f}% 내렸어요. 내림세가 멈추는지 먼저 보세요."
+        elif osc <= -8 and osc - min(0, wx.get("p") or 0) > -8:
+            rsn = "세계 이슈"
+            lead = f"{_iga(top)} 있지만 {wx['lb']} 소식에 내리기 쉬운 쪽({wx['g']})이에요. 서두를 자리가 아니에요."
         elif osc <= -8:
             rsn = "신호 나쁨"
             lead = f"{_iga(top)} 있지만 심리·거래량 신호가 나빠요. 서두를 자리가 아니에요."
@@ -3934,6 +4125,9 @@ def review_holding(e, comp, closes, sc, ctx_news, ctx_dart):
         add(1, "break", f"20일 평균 아래: {P(ma20)}보다 {(1 - p / ma20) * 100:.1f}% 낮아요. 이것만으로는 매도 근거가 안 돼요.")
     if ol and ol.get("score", 0) <= -20:
         add(1, "trend", f"단기 전망: '{ol.get('label')}'({ol.get('score')})이에요.")
+    wx = e.get("wx") or {}
+    if (wx.get("p") or 0) < 0:
+        add(1, "world", f"{wx['t']}: {wx['why']}")
     lg = e.get("lg") or {}
     if lg.get("s") is not None and lg["s"] <= LONG_BAD:
         add(1, "long", long_line(lg))
@@ -4767,6 +4961,7 @@ class Radar:
                                        held_names=held_names, leads=list((disc.get("leads") or {}).values())) if self.china_on() else []
             arts = list({x["id"]: x for x in keep}.values()) + list((disc.get("leads") or {}).values())
             disc["world"] = world_rank(arts, ts, disc.setdefault("wmem", {}))
+            self.world_ctx(ctx, cache, targets, self.oil_now(ts))
             scan.update(articles=len(keep), stories=len(stories), found=len(scores),
                         kr_names=len(((self.kr_names or {}).get("names") or {})),
                         dart=len(dstories), dart_at=disc.get("dart_at"))
@@ -4800,7 +4995,7 @@ class Radar:
                               spark=(e.get("dv") or [])[-40:], _e=e))
         china = {"stories": disc.get("china", []), "scan": dict(disc.get("cn_scan", {}))} if self.china_on() else None
         return {"picks": picks, "stories": disc.get("stories", []), "scan": dict(disc.get("scan", {})), "china": china,
-                "world": {"at": int(ts), "items": disc.get("world", [])}}
+                "world": {"at": int(ts), "items": disc.get("world", []), "fx": ctx.get("wfx") or {}, "oil": self.mcache.get("oil") or None}}
 
     def leads_tick(self, ts, disc):
         """기사 첫머리 모으기 (중국 뉴스와 같은 주기): 네이버 증권 주요뉴스·해외증시 2쪽씩, 삼성전자·SK하이닉스 뉴스,
@@ -5203,6 +5398,29 @@ class Radar:
                 out.append(r)
         out.sort(key=lambda r: -r["weight"])
         return out
+
+    def world_ctx(self, ctx, cache, targets, oil):
+        """지금 세계 이슈와 유가가 종목마다 어떤 영향을 주는지 정리해서 ctx 에 넣어요"""
+        try:
+            kq = dict(cache.get("q", {}).get("kr_index:KOSPI") or {}, kind="kr_index", code="KOSPI")
+            kdays = merged_closes(cache.get("h", {}).get("kr_index:KOSPI") or {}, kq)[0]
+            items = (cache.get("disc") or {}).get("world") or []
+            ctx["wfx"] = world_fx(items, kdays, oil) if kdays else {}
+            world_sens(items, ctx["wfx"], [(t["code"], t["name"]) for t in targets if t["kind"] == "kr_stock" and t.get("held")])
+        except Exception as e:  # noqa: BLE001 - 이 정리가 안 돼도 나머지 점수는 그대로
+            ctx["wfx"] = {}
+            log(f"세계 이슈 영향 정리 오류: {e!r}")
+
+    def oil_now(self, ts):
+        """유가 하루 등락 (15분마다). 못 받으면 나흘까지는 지난 값을 써요"""
+        c = self.mcache.setdefault("oil", {})
+        if ts - c.get("try", 0) >= 900:
+            c["try"] = int(ts)
+            try:
+                c.update(fetch_oil() or {})
+            except Exception as e:  # noqa: BLE001 - 유가 없이도 나머지는 그대로
+                log(f"유가 등락 못 받음: {_trim(str(e), 100)}")
+        return c if c.get("pct") is not None and ts - c.get("t", 0) < 4 * 86400 else None
 
     def us_fut(self, ts):
         """미국 지수선물 (미국 장이 닫혀 있는 동안만). 못 받으면 45분까지는 지난 값을 써요"""
@@ -5673,6 +5891,12 @@ class Radar:
         dart_items = dart_fix((load_json(DATA_PATH, {}) or {}).get("dart", []))
         ctx = outlook_ctx(idx_entries, news, dart_items, self.fin)
         ctx["flow"] = self.flow.get("c") or {}
+        oil = self.oil_now(ts)
+        self.world_ctx(ctx, cache, targets, oil)
+        for e in idx_entries:
+            if e.get("symbol") == "CLcv1" and e.get("pct") is None and oil and e.get("price"):      # 네이버에 어제 값이 없을 때
+                e["pct"], e["prev"] = oil["pct"], round(e["price"] / (1 + oil["pct"] / 100), 2)
+                e["chg"] = round(e["price"] - e["prev"], 2)
         try:
             ctx["lev"] = long_events(cache, targets, news, dart_items, self.fin, ts)
         except Exception as e:  # noqa: BLE001 - 장기 소식 정리 문제로 시세가 멈추면 안 돼요
